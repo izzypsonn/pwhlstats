@@ -49,9 +49,10 @@ daisy-chained trend prior (steps 3-4), since 2026-11-26. A rating is meant to
 measure one season's play, with priors only to cut its variance: under "bacon"
 only that season's games are data, and earlier seasons only set the shrinkage
 target. Paired per-game CV vs no prior over 2024-25 + 2025-26: 5v5 z -4.3, pp
-z -4.2 (half-life 0.75: 5v5 z -3.0, pp z -0.5). "halflife" (step 4b, which
-pools earlier seasons' games into the fit) and "vanilla" (step 2 only) remain
-options (--prior). Steps, per model:
+z -4.2. "vanilla" (step 2 only) remains an option (--prior). A third method,
+"halflife" (earlier seasons' games pooled into the fit, weighted by a half-life;
+half-life 0.75: 5v5 z -3.0, pp z -0.5), was removed 2026-11-29: see git history.
+Steps, per model:
   1. pooled context: all season years in one fit, with an intercept per season
      year, the context terms shared by all seasons, and one offence and one
      defence column per player-season. Gives the context effects (meta
@@ -81,23 +82,6 @@ options (--prior). Steps, per model:
      older than NHL ones and can be dominant from the start, so no below-average
      rookie prior). One lambda for all players (a separate rookie lambda was tried
      2026-11-25: it ran to the edge of the grid in 2025 for a negligible CV gain).
-  4b. halflife (instead of 3-4): season T's ratings from season T and every earlier
-     season, rows of season s weighted by 0.5 ** ((T - s) / half_life), one column
-     per player across them and an intercept per season (fit_halflife). One
-     half-life for all seasons, the one in HALF_LIVES with the lowest CV MSE summed
-     over the seasons that have earlier data (choose_half_life): per-season
-     choices were noise on a flat curve (2026-11-25: 3.0 and 1.5). A rating is then
-     a multi-season estimate weighted towards season T.
-     A model can fix its half-life instead (MODELS "half_life"): 5v5 uses 0.75
-     (2026-11-25). Paired per-game CV over 2025-26 could not tell 0.75 to 3 apart
-     from the best (2; 0.75 within one SE: the one-standard-error rule), while no
-     prior was clearly worse; 0.75 keeps a rating mostly about its own season
-     (previous season x0.40, two back x0.16). pp uses 0.75 too: its CV-chosen
-     half-life did not transfer between seasons (2025 best inf, 2026 best 0.5),
-     so a fixed value is better supported than a tuned one.
-     The half-life is chosen from completed season years only (complete_years), so
-     a season in progress does not move the earlier seasons' ratings; season years
-     with fewer than MIN_GAMES games are not fitted.
 lambda is picked from LAMBDAS by N_FOLDS-fold cross-validation grouped by game
 (weighted squared error on held-out games; a player not in the training folds gets
 their prior). Folds are seeded per fit, so the vanilla and final fits of a season
@@ -109,18 +93,12 @@ Output, per model: data/rapm/rapm_<model>_xg.parquet, one row per player and sea
         def    xGA/60 the player saves on defence (sign flipped: positive = good)
         net    off + def
         toi_5v5_s  5v5 seconds in the stints used (this season only)
-        toi_weighted_s  5v5 seconds weighted the way the fit weights seasons:
-               halflife: sum over this and earlier seasons of
-               0.5 ** (seasons back / half_life) * that season's seconds (the time
-               the rating rests on; use it for TOI cutoffs); bacon / vanilla: this
-               season only (their fits use only this season's data)
   pp:   ppo    PP xGF/60 the player adds on the power play
         shd    PP xGA/60 the player saves on the penalty kill (positive = good)
         pp_toi_s / pk_toi_s  5v4 seconds on the power play / penalty kill
-        pp_toi_weighted_s / pk_toi_weighted_s  the same, weighted as toi_weighted_s
-  qualified (5v5) / pp_qualified, pk_qualified (pp)  meets both leaderboard cutoffs
-        in MIN_TOI: this season's TOI and weighted TOI. Only players who played in
-        the season have a row, so history alone never qualifies anyone.
+  qualified (5v5) / pp_qualified, pk_qualified (pp)  this season's TOI in the role
+        meets the leaderboard cutoff in MIN_TOI. Only players who played in the
+        season have a row.
         (no net: the two are measured in different situations)
   both: vanilla_<x> (step 2) and prior_<x> (step 4 prior mean; NaN: no prior, 0)
 and data/rapm/rapm_<model>_xg.meta.json with the pooled fit, the trend and lambda,
@@ -141,18 +119,11 @@ import stints as S
 OUT_DIR = S.ROOT / "data" / "rapm"
 LAMBDAS = np.round(np.logspace(-1, 3, 17), 4)  # in stint-hours
 N_FOLDS = 10
-HALF_LIVES = (0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, np.inf)  # in seasons; 0 = this season only
 TREND_BY_POSITION = True
-# Leaderboard cutoffs (seconds): a player is "qualified" in a role with at least
-# "season" seconds this season AND "weighted" seconds of weighted TOI (the time the
-# rating rests on; see toi_weighted_s). Both are needed: the season cutoff keeps out
-# players with a long history but little play this season, the weighted one keeps
-# out rookies with too small a sample. Ratings are computed for everyone; this only
-# flags who to show.
-# Under "bacon" / "vanilla" weighted TOI equals this season's TOI (only this season's
-# games are in the fit), so both cutoffs are effectively the in-season minimum.
-MIN_TOI = {"5v5": {"season": 200 * 60, "weighted": 200 * 60},
-           "pp": {"season": 30 * 60, "weighted": 30 * 60}}
+# Leaderboard cutoffs (seconds this season in the role): a player is "qualified"
+# with at least this much. Ratings are computed for everyone; this only flags who
+# to show.
+MIN_TOI = {"5v5": 200 * 60, "pp": 30 * 60}
 MIN_GAMES = N_FOLDS  # season years with fewer games (start of a season) are not fitted yet
 SEED = 20261125
 CHUNK = 5000
@@ -206,11 +177,9 @@ def rows(st, attackers=None):
 
 MODELS = {
     "5v5": {"stints": five_on_five, "attackers": None, "covs": COVS, "names": ("off", "def"),
-            "states": "5v5, both goalies in", "method": "bacon",
-            "half_life": 0.75},  # half_life: used only with --prior halflife
+            "states": "5v5, both goalies in", "method": "bacon"},
     "pp": {"stints": power_play, "attackers": "pp", "covs": PP_COVS, "names": ("ppo", "shd"),
-           "states": "5v4 / 4v5, both goalies in; power-play team attacking", "method": "bacon",
-           "half_life": 0.75},
+           "states": "5v4 / 4v5, both goalies in; power-play team attacking", "method": "bacon"},
 }
 
 
@@ -319,71 +288,6 @@ def fit_season(r, context, prior=None):
     return res, info
 
 
-def fit_halflife(by_year, T, context, half_lives=HALF_LIVES):
-    """Alternative to the Bacon prior: season T's ratings from season T and every
-    earlier season, rows of season s weighted by 0.5 ** ((T - s) / half_life), one
-    column per player across them, an unpenalised intercept per season and the
-    pooled context taken out of y. half_life and lambda are picked together by
-    grouped CV on season T's games (same folds as cv_ridge on season T alone);
-    earlier seasons are always in training. half_life 0 = vanilla RAPM. Returns
-    (ratings of season T's players, info)."""
-    covs = list(context)
-    years = [y for y in sorted(by_year) if y <= T]
-    fixed = [f"yr_{y}" for y in years]
-    parts = {}
-    for y in years:
-        r = by_year[y].copy()
-        r["y"] = r["y"] - r[covs].to_numpy(float) @ np.array([context[k] for k in covs])
-        r["season_year"] = T  # one column per player across seasons
-        for yy in years:
-            r[f"yr_{yy}"] = int(y == yy)
-        parts[y] = r
-    players = sorted(set((T, p) for r in parts.values() for ps in pd.concat([r["off"], r["def"]]) for p in ps))
-    col = {k: i for i, k in enumerate(players)}
-    nf, n = len(fixed), len(players)
-    rT = parts[T]
-    games = np.sort(rT["game_id"].unique())
-    fold_of = dict(zip(np.random.default_rng(SEED).permutation(games), np.arange(len(games)) % N_FOLDS))
-    fold = rT["game_id"].map(fold_of).to_numpy()
-    folds = [sums(rT[fold == k], fixed, col) for k in range(N_FOLDS)]
-    G_T, b_T = sum(f[0] for f in folds), sum(f[1] for f in folds)
-    old = {y: sums(parts[y], fixed, col)[:2] for y in years if y < T}
-    eps = np.zeros(nf + 2 * n)
-    eps[:nf] = 1e-9  # keeps unused season intercepts (half_life 0) solvable
-
-    def weights(hl):
-        return {y: (0.0 if hl == 0 else 0.5 ** ((T - y) / hl)) for y in old}
-
-    cv = {}
-    for hl in (half_lives if old else (0.0,)):
-        f = weights(hl)
-        G_o = sum((f[y] * old[y][0] for y in old), np.zeros_like(G_T))
-        b_o = sum((f[y] * old[y][1] for y in old), np.zeros_like(b_T))
-        for lam in LAMBDAS:
-            sse = sw = 0.0
-            for G_k, b_k, yy_k, w_k in folds:
-                beta = solve(G_T - G_k + G_o + np.diag(eps), b_T - b_k + b_o, lam, nf)
-                sse += yy_k - 2 * beta @ b_k + beta @ G_k @ beta
-                sw += w_k
-            cv[(float(hl), float(lam))] = sse / sw
-    hl, lam = min(cv, key=cv.get)
-    if lam in (LAMBDAS[0], LAMBDAS[-1]):
-        print(f"  warning: lambda {lam} is at the edge of the grid")
-    f = weights(hl)
-    G = G_T + sum((f[y] * old[y][0] for y in old), np.zeros_like(G_T)) + np.diag(eps)
-    b = b_T + sum((f[y] * old[y][1] for y in old), np.zeros_like(b_T))
-    beta = solve(G, b, lam, nf)
-    in_T = set(p for ps in pd.concat([rT["off"], rT["def"]]) for p in ps)
-    res = pd.DataFrame({"player_id": [p for _, p in players], "off": beta[nf:nf + n], "def": -beta[nf + n:]})
-    res = res[res["player_id"].isin(in_T)].reset_index(drop=True)
-    res["net"] = res["off"] + res["def"]
-    info = {"half_life": hl, "lambda": lam, "cv_mse": cv[(hl, lam)],
-            "cv_curve": {f"half_life={k[0]:g},lambda={k[1]:g}": float(v) for k, v in cv.items()},
-            "season_weights": {str(y): round(w, 4) for y, w in f.items()}, "intercept_xg60": float(beta[years.index(T)]),
-            "players": int(len(res)), "games": int(len(games)), "hours": round(float(rT["w"].sum()), 2)}
-    return res, info
-
-
 def positions():
     """player_id -> 'F' / 'D' (most common roster position over all games; goalies left out)."""
     r = pd.read_parquet(S.ROOT / "data" / "clean" / "game_rosters")[["player_id", "position"]].dropna()
@@ -457,31 +361,6 @@ def predicted_prior(prev_vanilla, trend, pos=None, prev_toi=None):
     return out
 
 
-def season_weight(T, y, half_life):
-    """Weight of season y's data in season T's fit: 0.5 ** ((T - y) / half_life);
-    half_life None (bacon / vanilla) or 0 = season T only, inf = all seasons equal."""
-    if y > T:
-        return 0.0
-    if not half_life:
-        return float(y == T)
-    return 0.5 ** ((T - y) / half_life)
-
-
-def weighted_toi(toi, years, half_life):
-    """(season_year, player_id, toi_off_w_s, toi_def_w_s): each player's role time
-    over season T and earlier fitted seasons, weighted by season_weight, for every
-    season T in `years`."""
-    toi = toi[toi["season_year"].isin(years)]
-    out = []
-    for T in years:
-        x = toi[toi["season_year"] <= T].copy()
-        w = x["season_year"].map(lambda y: season_weight(T, int(y), half_life))
-        x["toi_off_w_s"], x["toi_def_w_s"] = x["toi_off_s"] * w, x["toi_def_s"] * w
-        g = x.groupby("player_id")[["toi_off_w_s", "toi_def_w_s"]].sum().reset_index()
-        out.append(g.assign(season_year=T))
-    return pd.concat(out, ignore_index=True)
-
-
 def role_toi(r):
     """(season_year, player_id, toi_off_s, toi_def_s, team_id): seconds with the
     player in the attacking / defending list, and the team they spent the most
@@ -513,36 +392,7 @@ def main_team(st):
 
 
 PRIOR_TEXT = {"bacon": "trend of vanilla RAPM year over year (Bacon)",
-              "halflife": "none: earlier seasons in the fit, weighted by one half-life chosen on all seasons' CV",
               "vanilla": "none: each season on its own"}
-
-
-def choose_half_life(curves):
-    """One half-life for every season: the one with the lowest CV MSE summed over the
-    seasons that have earlier data (each season at its own best lambda).
-    curves: {year: fit_halflife info["cv_curve"]}. Returns (half_life, totals)."""
-    tot = {}
-    for cv in curves.values():
-        best = {}
-        for k, v in cv.items():
-            hl = float(k.split(",")[0].split("=")[1])
-            best[hl] = min(best.get(hl, np.inf), v)
-        for hl, v in best.items():
-            tot[hl] = tot.get(hl, 0.0) + v
-    hl = min(tot, key=tot.get)
-    return hl, {f"{h:g}": round(v, 6) for h, v in sorted(tot.items())}
-
-
-def complete_years(today=None):
-    """Season years whose regular season and playoffs have all ended (seasons.end_date
-    before today). The half-life is chosen from these only, so a season in progress
-    does not move every season's ratings as its first games come in."""
-    s = pd.read_parquet(S.ROOT / "data" / "clean" / "seasons.parquet")
-    s = s[s["season_type"].isin(S.SEASON_TYPES)]
-    s["year"] = s["season_id"].map(S.F.season_years())
-    today = pd.Timestamp(today or datetime.now(timezone.utc).date())
-    ended = s.groupby("year")["end_date"].apply(lambda e: (pd.to_datetime(e) < today).all())
-    return set(int(y) for y in ended[ended].index)
 
 
 def _rounded(x, nd=6):
@@ -586,7 +436,7 @@ def run(model, stints_all, method=None):
             "target": "xG per 60 (data/xg/shot_xg.parquet, model + empty_net rows)",
             "states": spec["states"], "context": covs, "season_types": list(S.SEASON_TYPES),
             "method": method, "prior": PRIOR_TEXT[method],
-            "trend_by_position": TREND_BY_POSITION, "half_lives": [float(h) for h in HALF_LIVES],
+            "trend_by_position": TREND_BY_POSITION,
             "lambdas": LAMBDAS.tolist(), "n_folds": N_FOLDS, "seed": SEED, "seasons": {}}
     print(f"[{model}] pooled: {st['game_id'].nunique()} games, {r_all['w'].sum():.1f} row-hours")
     pooled = fit_pooled(r_all, covs)
@@ -610,25 +460,11 @@ def run(model, stints_all, method=None):
         for c, t in tr.items():
             print(f"  trend {g} {spec['names'][c == 'def']}: next = {t['intercept']:+.4f} + {t['slope']:.3f} * this "
                   f"(r {t['r']:+.2f}, {t['pairs']} pairs)")
-    hl = None
-    if method == "halflife" and spec.get("half_life") is not None:
-        hl = float(spec["half_life"])
-        meta["half_life"], meta["half_life_fixed"] = hl, True
-        print(f"  half-life {hl:g} (fixed in MODELS)")
-    elif method == "halflife":
-        done = complete_years()
-        pick = [yr for yr in years if yr > years[0] and yr in done] or [yr for yr in years if yr > years[0]]
-        curves = {yr: fit_halflife(by_year, yr, ctx)[1]["cv_curve"] for yr in pick}
-        hl, totals = choose_half_life(curves)
-        meta["half_life"], meta["half_life_cv_total"], meta["half_life_seasons"] = hl, totals, pick
-        print(f"  half-life {hl:g} (CV MSE summed over {', '.join(map(str, curves))}: {totals})")
     out = []
     final = {}  # prior-informed ratings per season: the next season's prior is built on them (bacon)
     for yr in years:
         prior = None
-        if method == "halflife":
-            res, info = fit_halflife(by_year, yr, ctx, (hl,))
-        elif method == "vanilla":
+        if method == "vanilla":
             res, info = vanilla[yr], dict(v_info[yr])
         else:
             if yr - 1 in final and trend:
@@ -647,14 +483,10 @@ def run(model, stints_all, method=None):
         out.append(res)
         meta["seasons"][str(yr)] = info
         print(f"  season {yr}: {info['games']} games; lambda {info['lambda']}; "
-              + (f"half-life {info['half_life']}; " if method == "halflife" else "") +
               f"CV MSE {info['cv_mse']:.4f} vs vanilla {info['cv_mse_vanilla']:.4f}")
     df = pd.concat(out, ignore_index=True)
     df = df.merge(toi, on=["season_year", "player_id"], how="left").merge(teams_of, on=["season_year", "player_id"],
                                                                          how="left")
-    df = df.merge(weighted_toi(toi, years, hl if method == "halflife" else None),
-                  on=["season_year", "player_id"], how="left")
-    df[["toi_off_w_s", "toi_def_w_s"]] = df[["toi_off_w_s", "toi_def_w_s"]].fillna(0.0).round(1)
     players = pd.read_parquet(S.ROOT / "data" / "clean" / "players.parquet")
     teams = pd.read_parquet(S.ROOT / "data" / "clean" / "teams.parquet")[["team_id", "abbreviation"]]
     df = df.merge(teams, on="team_id", how="left").rename(columns={"abbreviation": "team"})
@@ -663,18 +495,14 @@ def run(model, stints_all, method=None):
     o, d = spec["names"]
     if model == "5v5":
         df["toi_5v5_s"] = df["toi_off_s"]  # each stint is a row for both teams: same time in both roles
-        df["toi_weighted_s"] = df["toi_off_w_s"]
-        cut = MIN_TOI["5v5"]
-        df["qualified"] = (df["toi_5v5_s"] >= cut["season"]) & (df["toi_weighted_s"] >= cut["weighted"])
-        tcols = ["toi_5v5_s", "toi_weighted_s", "qualified"]
+        df["qualified"] = df["toi_5v5_s"] >= MIN_TOI["5v5"]
+        tcols = ["toi_5v5_s", "qualified"]
         rate = ["off", "def", "net"]
     else:
-        df = df.rename(columns={"off": o, "def": d, "toi_off_s": "pp_toi_s", "toi_def_s": "pk_toi_s",
-                                "toi_off_w_s": "pp_toi_weighted_s", "toi_def_w_s": "pk_toi_weighted_s"})
-        cut = MIN_TOI["pp"]
+        df = df.rename(columns={"off": o, "def": d, "toi_off_s": "pp_toi_s", "toi_def_s": "pk_toi_s"})
         for r in ("pp", "pk"):
-            df[f"{r}_qualified"] = (df[f"{r}_toi_s"] >= cut["season"]) & (df[f"{r}_toi_weighted_s"] >= cut["weighted"])
-        tcols = ["pp_toi_s", "pk_toi_s", "pp_toi_weighted_s", "pk_toi_weighted_s", "pp_qualified", "pk_qualified"]
+            df[f"{r}_qualified"] = df[f"{r}_toi_s"] >= MIN_TOI["pp"]
+        tcols = ["pp_toi_s", "pk_toi_s", "pp_qualified", "pk_qualified"]
         rate = [o, d]
         # a player with no time in a role has no rating for it (the fit leaves it at its prior)
         df.loc[df["pp_toi_s"] <= 0, [o, "vanilla_off", "prior_off"]] = np.nan

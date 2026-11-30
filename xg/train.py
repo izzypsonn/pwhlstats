@@ -24,6 +24,7 @@ import json
 from datetime import datetime, timezone
 
 import numpy as np
+import pandas as pd
 import xgboost as xgb
 
 import features as F
@@ -46,22 +47,23 @@ PARAMS = {
 }
 MAX_ROUNDS = 3000
 EARLY_STOP = 100
-# Season weighting (xg/tune.py): a training shot from season year s gets weight
-# 0.5 ** (|s - target| / HALF_LIFE) in the model for season `target` (None = equal
-# weights). ROUNDS None = pick the number of rounds by early stopping.
-# Tuned 2026-11-25 with xg/tune.py (models/tuning.csv): highest AUC with maximum
-# in-season calibration error <= 3% = PARAMS at half-life 0.25, 150 rounds (max error
-# 2.3%, 1.6%, 1.7% on three fold splits; AUC 0.716 vs 0.729 with equal weights) = v4.
-# Not used since v5: equal weights + a per-season offset (OFFSET_K) calibrates every
+# ROUNDS None = pick the number of rounds by early stopping. 150 since v3.
+# History (code removed 2026-11-29): v4 weighted training seasons towards the scored
+# season (half-life 0.25, one booster per season, from a hyperparameter + half-life
+# search under a 3% in-season calibration cap). It met the cap but lost AUC (0.716 vs
+# 0.729). Since v5: equal weights + a per-season offset (OFFSET_K) calibrates every
 # season with no loss of AUC (max error 0.1-0.2% out of fold, AUC 0.729-0.731).
-HALF_LIFE = None
 ROUNDS = 150
 # Per-season calibration offset applied by score.py: xG = sigmoid(logit(p) + b), with
 # b = G / (G + OFFSET_K) * b_hat; b_hat makes the season's model-scored shots (training
 # season types) add up to their goals, G = their unadjusted xG. Re-estimated on every
 # scoring run, so a running season's xG changes slightly as games come in. K = 100
-# from the leave-one-season-out replay (xg/replay.py; 25-160 all good, 0 and inf worse).
+# from a leave-one-season-out replay (2026-11-25; script since removed): each season
+# replayed by game day with the offset known that morning, model trained on the other
+# seasons; K 25-160 all good, 0 (no shrinkage) and inf (no offset) worse.
 OFFSET_K = 100
+K_PER_SEASON = 5  # season_folds
+FOLD_SEED = 1
 
 
 def settings():
@@ -100,6 +102,40 @@ def calibration(y, p, bins=10):
              "shots": int(len(i))} for i in np.array_split(order, bins)]
 
 
+def season_folds(tr, k=K_PER_SEASON, seed=FOLD_SEED):
+    """[(season_year, row indices)], k game-grouped folds within each season, so a
+    season's calibration can be measured out of sample."""
+    folds = []
+    for yr, g in tr.groupby("season_year"):
+        games = np.random.default_rng(seed * 10_000 + int(yr)).permutation(g["game_id"].unique())
+        fold_of = {gm: i % k for i, gm in enumerate(games)}
+        f = g["game_id"].map(fold_of).to_numpy()
+        folds += [(int(yr), g.index[f == i].to_numpy()) for i in range(k)]
+    return folds
+
+
+def oof_predictions(tr, feats, params, rounds, folds):
+    """Out-of-fold predictions: each fold scored by a model trained on all other folds."""
+    oof = np.full(len(tr), np.nan)
+    for _, te in folds:
+        keep = np.ones(len(tr), bool)
+        keep[te] = False
+        b = xgb.train(params, dmatrix(tr.iloc[np.flatnonzero(keep)], feats), num_boost_round=rounds)
+        oof[te] = b.predict(dmatrix(tr.iloc[te], feats, label=False))
+    return oof
+
+
+def summarize(tr, oof):
+    """In-season calibration (sum xG / goals per season year), its maximum error, AUC, log loss."""
+    y = tr["is_goal"].to_numpy()
+    yrs = tr["season_year"].to_numpy()
+    cal = pd.Series(oof).groupby(yrs).sum() / pd.Series(y).groupby(yrs).sum()
+    out = {f"cal_{yr}": round(float(c), 4) for yr, c in cal.items()}
+    out.update(max_cal_err=round(float((cal - 1).abs().max()), 4), auc=round(auc(y, oof), 4),
+               logloss=round(log_loss(y, oof), 5), cal_all=round(float(oof.sum() / y.sum()), 4))
+    return out
+
+
 def cross_validate(tr, feats, seed=SEED, params=PARAMS):
     """Grouped-by-game CV: (number of rounds, out-of-fold predictions)."""
     params = {**params, "seed": seed}
@@ -115,69 +151,52 @@ def cross_validate(tr, feats, seed=SEED, params=PARAMS):
 
 
 def main():
-    import tune  # season folds / weights / in-season calibration (tune imports train)
+    import score  # season offsets (score imports train)
     ap = argparse.ArgumentParser()
-    ap.add_argument("--version", required=True, help="model name, e.g. v4")
+    ap.add_argument("--version", required=True, help="model name, e.g. v6")
     ap.add_argument("--promote", action="store_true", help="make score.py use this model")
     a = ap.parse_args()
     meta_path = MODELS / f"xg_{a.version}.meta.json"
-    if meta_path.exists() or any(MODELS.glob(f"xg_{a.version}_*.json")):
+    if meta_path.exists() or (MODELS / f"xg_{a.version}.json").exists():
         raise SystemExit(f"model {a.version} exists: pick a new --version")
 
     feats = F.feature_names()
     df = F.build()
     tr = df[F.train_mask(df)].reset_index(drop=True)
     y = tr["is_goal"].to_numpy()
-    print(f"training shots: {len(tr)}  goals: {int(y.sum())}  games: {tr['game_id'].nunique()}  "
-          f"half-life: {HALF_LIFE}")
+    print(f"training shots: {len(tr)}  goals: {int(y.sum())}  games: {tr['game_id'].nunique()}")
 
     # number of rounds: tuned (ROUNDS) or early stopping on grouped CV
     rounds = ROUNDS or cross_validate(tr, feats)[0]
-    # out-of-sample evaluation the way the models are used: single-season folds, each
-    # scored by a model weighted towards its season
-    oof = tune.oof_predictions(tr, feats, PARAMS, rounds, HALF_LIFE, tune.season_folds(tr))
+    # out-of-sample evaluation on single-season folds (in-season calibration)
+    folds = season_folds(tr)
+    oof = oof_predictions(tr, feats, PARAMS, rounds, folds)
     base = log_loss(y, np.full(len(y), y.mean()))
     metrics = {"rounds": rounds, "cv_logloss": round(log_loss(y, oof), 5),
                "baseline_logloss": round(base, 5), "cv_auc": round(auc(y, oof), 4),
                "goals": int(y.sum()), "xg_sum_oof": round(float(oof.sum()), 1),
-               "in_season": tune.summarize(tr, oof), "calibration_oof": calibration(y, oof)}
+               "in_season": summarize(tr, oof), "calibration_oof": calibration(y, oof)}
     print(f"rounds {rounds}  CV log loss {metrics['cv_logloss']} (constant rate: {metrics['baseline_logloss']})"
           f"  AUC {metrics['cv_auc']}  in-season calibration {metrics['in_season']}")
     if OFFSET_K is not None:
         # out of fold WITH the shrunk season offset: each fold's offset comes from the
         # other folds of its season, as for a game not yet played
-        import score
-        folds = tune.season_folds(tr)
         adj = oof.copy()
         for yr, te in folds:
             same = np.concatenate([t for yy, t in folds if yy == yr and t is not te])
             b = score.shrink(score.fit_offset(oof[same], y[same].sum()), oof[same].sum(), OFFSET_K)
             adj[te] = score.sigmoid(score.logit(oof[te]) + b)
-        metrics["in_season_with_offsets"] = tune.summarize(tr, adj)
+        metrics["in_season_with_offsets"] = summarize(tr, adj)
         print(f"  with season offsets (K={OFFSET_K}): {metrics['in_season_with_offsets']}")
 
     MODELS.mkdir(exist_ok=True)
     years = sorted(int(v) for v in tr["season_year"].unique())
-    season_models = None
-    if HALF_LIFE is None:  # equal weights: one model for every season
-        b = xgb.train(PARAMS, dmatrix(tr, feats), num_boost_round=rounds)
-        saved = [MODELS / f"xg_{a.version}.json"]
-        b.save_model(saved[0])
-    else:  # one model per scored season year, plus the next season (scores new games
-        # until the next retrain adds them to training)
-        season_models, saved = {}, []
-        for target in years + [years[-1] + 1]:
-            w = tune.season_weights(tr["season_year"], target, HALF_LIFE)
-            b = xgb.train(PARAMS, xgb.DMatrix(tr[feats], label=y, weight=w, enable_categorical=True),
-                          num_boost_round=rounds)
-            path = MODELS / f"xg_{a.version}_{target}.json"
-            b.save_model(path)
-            season_models[str(target)] = path.name
-            saved.append(path)
+    b = xgb.train(PARAMS, dmatrix(tr, feats), num_boost_round=rounds)
+    model_path = MODELS / f"xg_{a.version}.json"
+    b.save_model(model_path)
     if OFFSET_K is not None:  # in-season offsets as score.py will apply them (in sample)
-        import score
         metrics["season_offsets_in_sample"] = score.season_offsets(tr, b.predict(dmatrix(tr, feats)), OFFSET_K)
-    gain = b.get_score(importance_type="gain")  # (per-season models: the next-season one)
+    gain = b.get_score(importance_type="gain")
     metrics["importance_gain"] = {k: round(v, 3) for k, v in sorted(gain.items(), key=lambda kv: -kv[1])}
     print("gain:", metrics["importance_gain"])
 
@@ -189,17 +208,14 @@ def main():
         "categorical": F.CATEGORICAL,
         "settings": settings(),
         "params": PARAMS,
-        "half_life": HALF_LIFE,
         "offset_k": OFFSET_K,
         "train": {"season_types": list(F.TRAIN_SEASON_TYPES),
                   "season_ids": sorted(int(s) for s in tr["season_id"].unique()),
                   "season_years": years, "shots": len(tr), "games": int(tr["game_id"].nunique())},
         "metrics": metrics,
     }
-    if season_models:  # season year -> model file; later years use the last, earlier the first
-        meta["season_models"] = season_models
     meta_path.write_text(json.dumps(meta, indent=2) + "\n")
-    print(f"saved {', '.join(p.name for p in saved)} and {meta_path.name}")
+    print(f"saved {model_path.name} and {meta_path.name}")
     if a.promote or not (MODELS / "current.txt").exists():
         (MODELS / "current.txt").write_text(a.version + "\n")
         print(f"score.py now uses {a.version}")

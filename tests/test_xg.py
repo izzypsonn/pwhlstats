@@ -93,7 +93,7 @@ def test_saved_model_matches_features_and_is_calibrated(shots):
     m = shots[shots["xg_source"] == "model"]
     p = score.predict(booster, meta, m)
     assert ((p > 0) & (p < 1)).all()
-    # total xG within 10% of goals (v2 on 2026-11-25: see models/xg_v2.meta.json)
+    # total xG within 10% of goals (before the season offsets)
     assert abs(p.sum() / m["is_goal"].sum() - 1) < 0.10
 
 

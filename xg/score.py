@@ -4,11 +4,7 @@ Runs in CI after normalize.py (no training there, so xG values only change when 
 new model is promoted or the underlying data changes):
 
   python xg/score.py                 # model named in models/current.txt
-  python xg/score.py --version v4
-
-Models with season_models in their meta (one booster per season year, weighted
-towards it; see train.py HALF_LIFE) score each shot with its season's model; seasons
-after the last trained one use the next-season model.
+  python xg/score.py --version v5
 
 In-season calibration (models with offset_k in their meta, see train.py OFFSET_K):
 each season year gets an offset b on the log-odds scale, xg = sigmoid(logit(p) + b),
@@ -54,32 +50,14 @@ def load(version=None):
     if changed:
         raise SystemExit(f"features.py no longer matches model {version} ({', '.join(changed)}): "
                          "train a new version instead of editing features under an old one")
-    # one model per season year (season_models), or one model for all seasons (v1-v3)
-    files = meta.get("season_models") or {"all": f"xg_{version}.json"}
-    boosters = {}
-    for year, name in files.items():
-        boosters[year] = xgb.Booster()
-        boosters[year].load_model(MODELS / name)
-    return boosters, meta
+    booster = xgb.Booster()
+    booster.load_model(MODELS / f"xg_{version}.json")
+    return booster, meta
 
 
-def model_year(meta, season_year):
-    """The season model for a season year: its own, else the nearest one (seasons after
-    the last trained one use the next-season model)."""
-    if "season_models" not in meta:
-        return "all"
-    years = sorted(int(y) for y in meta["season_models"])
-    return str(min(max(int(season_year), years[0]), years[-1]))
-
-
-def predict(boosters, meta, df):
+def predict(booster, meta, df):
     """xG for shot rows: the model where xg_source = model, fixed values otherwise."""
-    p = np.full(len(df), np.nan)
-    which = df["season_year"].map(lambda y: model_year(meta, y)).to_numpy()
-    for year, b in boosters.items():
-        m = which == year
-        if m.any():
-            p[m] = b.predict(xgb.DMatrix(df.loc[m, meta["features"]], enable_categorical=True))
+    p = booster.predict(xgb.DMatrix(df[meta["features"]], enable_categorical=True)).astype(float)
     return np.select([df["xg_source"] == "model", df["xg_source"] == "empty_net",
                       df["xg_source"] == "penalty_shot"],
                      [p, F.XG_EMPTY_NET, F.XG_PENALTY_SHOT], np.nan)
