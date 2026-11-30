@@ -63,3 +63,39 @@ def test_fill_goal_lists_tops_up_short_sides_from_shifts():
     assert all(r[4] == "shifts" for r in added)
     complete = [(1, 7, p, "plus", "feed") for p in (1, 2, 3, 4, 5)] + [(1, 7, p, "minus", "feed") for p in (11, 12, 13, 14, 15)]
     assert nz.fill_goal_lists(ev, eplayers, complete, shifts, {}, "regular", 1, rows) == []
+
+
+def test_fix_goal_exits_extends_credited_skater_and_cuts_uncredited_teammate():
+    sh = lambda pid, cin, cout, side="home": {"player_id": pid, "side": side, "period": 1, "clock_in_s": cin,
+                                              "clock_out_s": cout, "duration_s": cin - cout, "goal_fix": 0}
+    # goal at elapsed 400 (clock 800). Home skaters 1-4 on throughout; 5 (credited) left at
+    # elapsed 397 (clock 803); 6 (not credited) came on at 397 and stays to elapsed 450.
+    home = [sh(p, 1000, 700) for p in (1, 2, 3, 4)] + [sh(5, 900, 803), sh(6, 803, 750)]
+    early = sh(7, 900, 830)                                # credited elsewhere: left 30 s before -> too early
+    ev = [{"event": "goal", "event_idx": 9, "game_id": 1, "period": 1, "period_time_s": 400, "team_id": 1}]
+    onice = [(1, 9, p, "plus", "feed") for p in (1, 2, 3, 4, 5)]
+    shifts = home + [early]
+    n = nz.fix_goal_exits(ev, onice, shifts, {}, "regular", 1, {5: "F", 6: "F"})
+    assert n == 1
+    five, six = shifts[4], shifts[5]
+    assert (five["clock_out_s"], five["duration_s"], five["goal_fix"]) == (800, 100, 1)
+    assert (six["clock_in_s"], six["clock_out_s"], six["goal_fix"]) == (800, 750, 2)   # on only after the goal
+    assert early["goal_fix"] == 0 and len(shifts) == 7
+
+    # same, but a faceoff at elapsed 398 between the exit and the goal: left alone
+    home = [sh(p, 1000, 700) for p in (1, 2, 3, 4)] + [sh(5, 900, 803), sh(6, 803, 750)]
+    ev2 = ev + [{"event": "faceoff", "event_idx": 8, "game_id": 1, "period": 1, "period_time_s": 398}]
+    assert nz.fix_goal_exits(ev2, onice, home, {}, "regular", 1, {}) == 0
+    assert home[4]["clock_out_s"] == 803 and home[5]["clock_in_s"] == 803
+
+
+def test_fix_goal_exits_splits_a_teammate_shift_that_spans_the_goal():
+    sh = lambda pid, cin, cout: {"player_id": pid, "side": "home", "period": 1, "clock_in_s": cin,
+                                 "clock_out_s": cout, "duration_s": cin - cout, "goal_fix": 0}
+    shifts = [sh(p, 1000, 700) for p in (1, 2, 3, 4)] + [sh(5, 900, 802), sh(6, 850, 760)]
+    ev = [{"event": "goal", "event_idx": 9, "game_id": 1, "period": 1, "period_time_s": 400, "team_id": 1}]
+    onice = [(1, 9, p, "plus", "feed") for p in (1, 2, 3, 4, 5)]
+    assert nz.fix_goal_exits(ev, onice, shifts, {}, "regular", 1, {}) == 1
+    six, after = shifts[5], shifts[6]
+    assert (six["clock_in_s"], six["clock_out_s"], six["goal_fix"]) == (850, 802, 2)      # ends where 5 left
+    assert (after["clock_in_s"], after["clock_out_s"], after["goal_fix"]) == (800, 760, 3)  # back on after the goal

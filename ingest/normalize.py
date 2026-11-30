@@ -19,7 +19,7 @@ Tables
   events(game_id, event_idx, event, period, period_time_s, team_id, x, y, ...)
   event_players(game_id, event_idx, player_id, role)   -- shooter, goalie, assist_1 ...
   event_on_ice(game_id, event_idx, player_id, side)    -- from plus/minus player lists
-  shifts(game_id, player_id, side, period, clock_in_s, clock_out_s, duration_s, extra)
+  shifts(game_id, player_id, side, period, clock_in_s, clock_out_s, duration_s, end_inferred, end_capped, goal_fix, extra)
       -- the shift clock counts DOWN: clock_in_s = clock reading when the player stepped on
       -- (the larger number), clock_out_s = reading when they stepped off
   strength(game_id, period, start_s, end_s, home/visitor_skaters, home/visitor_goalie_in, manpower, state)
@@ -88,6 +88,9 @@ CREATE TABLE shifts (
     clock_in_s INTEGER, clock_out_s INTEGER, duration_s INTEGER,
     end_inferred INTEGER,  -- 1 = end_time was blank; end inferred (see strength.fill_blank_ends)
     end_capped INTEGER,    -- 1 = "stuck" shift (ran to 00:00 for > 3 min); cut to 60 s (cap_stuck_shifts)
+    goal_fix INTEGER,      -- goal swap correction (fix_goal_exits): 1 = credited skater's shift extended to
+                           -- the goal, 2 = uncredited teammate's shift cut, 3 = part of a cut shift after
+                           -- the goal (new row); extra keeps the recorded times
     extra TEXT);
 CREATE INDEX shifts_game ON shifts (game_id, player_id);
 
@@ -386,7 +389,7 @@ def parse_shifts(game_id, payload, col):
                 cin, cout = (max(a, b), min(a, b)) if ok else (None, None)
                 out.append({"game_id": game_id, "player_id": pid, "side": side,
                             "period": to_int(per), "clock_in_s": cin, "clock_out_s": cout,
-                            "duration_s": cin - cout if ok else None, "end_inferred": 0, "end_capped": 0,
+                            "duration_s": cin - cout if ok else None, "end_inferred": 0, "end_capped": 0, "goal_fix": 0,
                             "extra": json.dumps(sh)})
     return out
 
@@ -574,6 +577,88 @@ def fill_goal_lists(ev, eplayers, onice, shifts, goalie_side, season_type, home_
     return out
 
 
+# A skater credited in a goal's plus/minus list should be on the ice for it. When the
+# shifts have them leaving shortly before the goal with no stoppage in between, they
+# are assumed to have left at the stoppage the goal caused (the exit was logged
+# early). Checked 2026-11-29: 260 shifts extended (median 2 s). In the 15 s before
+# goals, 2 more players are on for their own events and none are taken off; shooters
+# and faceoff takers elsewhere are unchanged. Without the no-stoppage condition the
+# swap took 25 teammates off for the faceoff that started the play, which they took.
+# Late entries (credited skater's shift starting just after the goal) are left alone.
+GOAL_EXIT_MAX_S = 15
+
+
+def fix_goal_exits(ev, onice, shifts, goalie_side, season_type, home_team_id, positions,
+                   max_gap=GOAL_EXIT_MAX_S, min_list=3):
+    """Goal swap correction (in place; appends to `shifts`). For each goal at elapsed
+    t (in-play rule: on if a < t <= b) and each side whose feed plus/minus list has at
+    least `min_list` skaters: a listed skater off the ice in the shifts whose last shift
+    of the period ended at b, t - max_gap <= b < t, with no faceoff / goal / penalty in
+    [b, t), has that shift extended to t (goal_fix = 1). One skater the shifts have on
+    at t who is not in the list (same position as the listed skater first, then the one
+    whose shift started closest to b) is taken off from b: their shift ends at b
+    (goal_fix = 2), or, if it started at or after b, starts at t instead (goal_fix = 2);
+    a shift that started before b and ran past t keeps its part after the goal as a new
+    shift starting at t (goal_fix = 3). A cut shift that lay wholly inside (b, t] is left
+    with zero length (the views ignore it). Stuck shifts cut to 60 s (end_capped) are
+    left alone on both sides: their end is made up. Shifts with blank ends are used as filled by
+    strength.fill_blank_ends. Returns the number of shifts extended."""
+    from strength import period_len
+    lists = {}
+    for _, i, pid, pm, _src in onice:
+        lists.setdefault(i, {"plus": set(), "minus": set()})[pm].add(pid)
+    stops = {}
+    for e in ev:
+        if e.get("event") in ("faceoff", "goal", "penalty") and e.get("period") and e.get("period_time_s") is not None:
+            stops.setdefault(int(e["period"]), set()).add(int(e["period_time_s"]))
+    n = 0
+    for e in ev:
+        i = e["event_idx"]
+        if e.get("event") != "goal" or i not in lists or e.get("period_time_s") is None or not e.get("period"):
+            continue
+        p, t = int(e["period"]), int(e["period_time_s"])
+        L = period_len(p, season_type)
+        if not 0 < t <= L:
+            continue
+        iv = lambda s: (L - s["clock_in_s"], L - s["clock_out_s"])
+        scoring = "home" if e.get("team_id") == home_team_id else "visitor"
+        for pm, side in (("plus", scoring), ("minus", "visitor" if scoring == "home" else "home")):
+            credited = {q for q in lists[i][pm] if q not in goalie_side}
+            if len(credited) < min_list:
+                continue
+            sk = [s for s in shifts if s["period"] == p and s["side"] == side and s["clock_in_s"] is not None
+                  and s["player_id"] not in goalie_side]
+            on_now = [s for s in sk if iv(s)[0] < t <= iv(s)[1]]
+            wrong = [s for s in on_now if s["player_id"] not in credited and not s.get("end_capped")]
+            for x in sorted(credited - {s["player_id"] for s in on_now}):
+                before = [s for s in sk if s["player_id"] == x and iv(s)[1] < t]
+                if not before:
+                    continue
+                last = max(before, key=lambda s: iv(s)[1])
+                b = iv(last)[1]
+                if last.get("end_capped") or t - b > max_gap or any(b <= f < t for f in stops.get(p, ())):
+                    continue
+                last["clock_out_s"] = L - t
+                last["duration_s"] = last["clock_in_s"] - last["clock_out_s"]
+                last["goal_fix"] = 1
+                n += 1
+                if not wrong:
+                    continue
+                y = min(wrong, key=lambda s: (positions.get(s["player_id"]) != positions.get(x), abs(iv(s)[0] - b),
+                                              s["player_id"]))
+                wrong.remove(y)
+                ya, yb = iv(y)
+                if ya < b:
+                    if yb > t:
+                        shifts.append({**y, "clock_in_s": L - t, "duration_s": L - t - y["clock_out_s"], "goal_fix": 3})
+                    y["clock_out_s"] = L - b
+                else:
+                    y["clock_in_s"] = L - t
+                y["duration_s"] = y["clock_in_s"] - y["clock_out_s"]
+                y["goal_fix"] = 2
+    return n
+
+
 # --- Parquet export ------------------------------------------------------------
 PARTITIONED = {  # table -> ORDER BY (deterministic output = no-op commits stay no-ops)
     "events": "t.game_id, t.event_idx",
@@ -685,6 +770,10 @@ def main(raw, out, clean):
                 n_strength += len(st)
             if gid in ginfo:
                 flag_mirrored_coords(ev, st, ginfo[gid][1])
+                positions = {pid: "D" if (r.get("position") or "").upper() in ("D", "LD", "RD") else "F"
+                             for (g, pid), r in col.rosters.items() if g == gid and r.get("position") != "G"}
+                tally["goal_exit_fixed"] = tally.get("goal_exit_fixed", 0) + fix_goal_exits(
+                    ev, onice, sh, goalie_side, ginfo[gid][0], ginfo[gid][1], positions)
                 added = fill_goal_lists(ev, eplayers, onice, sh, goalie_side, ginfo[gid][0], ginfo[gid][1], st)
                 onice += added
                 tally["goal_list_players_filled"] = tally.get("goal_list_players_filled", 0) + len(added)
