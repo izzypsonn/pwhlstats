@@ -57,9 +57,10 @@ Steps, per model:
      year, the context terms shared by all seasons, and one offence and one
      defence column per player-season. Gives the context effects (meta
      "context_xg60"), estimated from every season at once (some terms, e.g.
-     back-to-backs and penalty expiry, have only a few hours of data per season).
-     Steps 2-4 take them out of y and fit intercept + players only.
-  2. vanilla RAPM per season year (b0 = 0, one lambda).
+     back-to-backs and penalty expiry, have only a few hours of data per season),
+     and the model's lambda (see below). Steps 2-4 take the context effects out of
+     y and fit intercept + players only, all with that lambda.
+  2. vanilla RAPM per season year (b0 = 0, the pooled lambda).
   3. trend (Patrick Bacon / HockeyStats): weighted linear fit of a player's vanilla
      rating in season t on their vanilla rating in season t - 1, separately for
      offence and defence and for forwards and defenders (TREND_BY_POSITION; a
@@ -82,11 +83,20 @@ Steps, per model:
      older than NHL ones and can be dominant from the start, so no below-average
      rookie prior). One lambda for all players (a separate rookie lambda was tried
      2026-11-25: it ran to the edge of the grid in 2025 for a negligible CV gain).
-lambda is picked from LAMBDAS by N_FOLDS-fold cross-validation grouped by game
-(weighted squared error on held-out games; a player not in the training folds gets
-their prior). Folds are seeded per fit, so the vanilla and final fits of a season
-use the same folds (meta: cv_mse_vanilla vs cv_mse). Everything is solved from the
-per-fold sums X'WX, X'Wy, y'Wy, so the design matrix is never held in memory.
+lambda: picked once per model, in the pooled fit (step 1), from LAMBDAS by N_FOLDS-fold
+cross-validation grouped by game (weighted squared error on held-out games, all
+seasons together, so each season counts by its data); every season's vanilla and
+final fit then uses it. Since 2026-12-02; before, each season's fits picked their own
+lambda by CV. The per-season CV curves are nearly flat (lambdas 3-6x apart within
+0.01-0.05% CV error), so the per-season choice was mostly noise, but it changed the
+scale of the ratings from season to season (pp 17.8 / 5.6 / 3.2 in 2024-26: shd SD
+0.04 -> 0.24) and the vanilla scale mismatch inflated the trend slopes (shd forwards
+0.61; 0.31 with one lambda). One lambda: ratings r 0.98-1.00 with the per-season
+ones, in-season CV error within 0.02%. Each season's CV error at that lambda is still
+computed (a player not in the training folds gets their prior). Folds are seeded per
+fit, so the vanilla and final fits of a season use the same folds (meta:
+cv_mse_vanilla vs cv_mse). Everything is solved from the per-fold sums X'WX, X'Wy,
+y'Wy, so the design matrix is never held in memory.
 
 Output, per model: data/rapm/rapm_<model>_xg.parquet, one row per player and season year:
   5v5:  off    xGF/60 the player adds on offence (above an average skater)
@@ -213,11 +223,11 @@ def solve(G, b, lam, n_fixed, b0=None):
     return np.linalg.solve(G + np.diag(P), rhs)
 
 
-def cv_ridge(r, fixed, prior=None):
+def cv_ridge(r, fixed, prior=None, lambdas=LAMBDAS):
     """Ridge on rows r with unpenalised columns `fixed` and player-season columns,
-    lambda by grouped CV. prior: {(season_year, player_id): (off, def coefficient)}
-    prior means; players not in it are shrunk towards 0. Returns (beta, players,
-    lambda, cv curve)."""
+    lambda by grouped CV over `lambdas` (one value: that lambda, with its CV error).
+    prior: {(season_year, player_id): (off, def coefficient)} prior means; players
+    not in it are shrunk towards 0. Returns (beta, players, lambda, cv curve)."""
     players = sorted(set((yr, p) for yr, ps in zip(r["season_year"], r["off"]) for p in ps)
                      | set((yr, p) for yr, ps in zip(r["season_year"], r["def"]) for p in ps))
     col = {k: i for i, k in enumerate(players)}
@@ -234,7 +244,7 @@ def cv_ridge(r, fixed, prior=None):
     G_all = sum(f[0] for f in folds)
     b_all = sum(f[1] for f in folds)
     cv = {}
-    for lam in LAMBDAS:
+    for lam in lambdas:
         sse = sw = 0.0
         for G_k, b_k, yy_k, w_k in folds:
             beta = solve(G_all - G_k, b_all - b_k, lam, nf, b0)
@@ -242,7 +252,7 @@ def cv_ridge(r, fixed, prior=None):
             sw += w_k
         cv[float(lam)] = sse / sw
     lam = min(cv, key=cv.get)
-    if lam in (LAMBDAS[0], LAMBDAS[-1]):
+    if len(lambdas) > 1 and lam in (lambdas[0], lambdas[-1]):
         print(f"  warning: lambda {lam} is at the edge of the grid")
     return solve(G_all, b_all, lam, nf, b0), players, lam, cv
 
@@ -262,11 +272,12 @@ def fit_pooled(r, covs):
             "context_hours": {k: round(float((r[k] * r["w"]).sum()), 2) for k in covs}}
 
 
-def fit_season(r, context, prior=None):
+def fit_season(r, context, prior=None, lam=None):
     """One season's rows, pooled context effects taken out of y. prior: DataFrame
     (player_id, prior_off, prior_def) in output signs (def positive = good; NaN =
-    no prior, shrunk towards 0); None = vanilla RAPM. Returns (ratings: player_id,
-    off, def, net; info)."""
+    no prior, shrunk towards 0); None = vanilla RAPM. lam: the lambda to use (run()
+    passes the pooled fit's); None = pick it from LAMBDAS by CV. Returns (ratings:
+    player_id, off, def, net; info)."""
     r = r.copy()
     covs = list(context)
     r["y"] = r["y"] - r[covs].to_numpy(float) @ np.array([context[k] for k in covs])
@@ -276,7 +287,7 @@ def fit_season(r, context, prior=None):
     if prior is not None:  # def is stored sign-flipped; its coefficient is -def
         pr = {(yr, p): (0.0 if pd.isna(o) else o, 0.0 if pd.isna(d) else -d)
               for p, o, d in zip(prior["player_id"], prior["prior_off"], prior["prior_def"])}
-    beta, players, lam, cv = cv_ridge(r, ["const"], pr)
+    beta, players, lam, cv = cv_ridge(r, ["const"], pr, LAMBDAS if lam is None else np.array([lam]))
     n = len(players)
     res = pd.DataFrame({"player_id": [p for _, p in players], "off": beta[1:1 + n], "def": -beta[1 + n:]})
     res["net"] = res["off"] + res["def"]
@@ -437,11 +448,13 @@ def run(model, stints_all, method=None):
             "states": spec["states"], "context": covs, "season_types": list(S.SEASON_TYPES),
             "method": method, "prior": PRIOR_TEXT[method],
             "trend_by_position": TREND_BY_POSITION,
-            "lambdas": LAMBDAS.tolist(), "n_folds": N_FOLDS, "seed": SEED, "seasons": {}}
+            "lambdas": LAMBDAS.tolist(), "lambda_rule": "pooled fit's lambda for every season",
+            "n_folds": N_FOLDS, "seed": SEED, "seasons": {}}
     print(f"[{model}] pooled: {st['game_id'].nunique()} games, {r_all['w'].sum():.1f} row-hours")
     pooled = fit_pooled(r_all, covs)
     meta["pooled"] = pooled
     ctx = pooled["context_xg60"]
+    lam = pooled["lambda"]  # every season's vanilla and final fit
     print(f"  lambda {pooled['lambda']}; context (xG/60): " + ", ".join(f"{k} {v:+.2f}" for k, v in ctx.items()))
     n_games = r_all.groupby("season_year")["game_id"].nunique()
     years = sorted(int(y) for y, n in n_games.items() if n >= MIN_GAMES)
@@ -451,8 +464,7 @@ def run(model, stints_all, method=None):
     by_year = {y: r_all[r_all["season_year"] == y] for y in years}
     vanilla, v_info = {}, {}
     for yr in years:
-        vanilla[yr], v_info[yr] = fit_season(by_year[yr], ctx)
-        print(f"  vanilla {yr}: lambda {v_info[yr]['lambda']}")
+        vanilla[yr], v_info[yr] = fit_season(by_year[yr], ctx, lam=lam)
     pos = positions() if TREND_BY_POSITION else None
     trend = fit_trend(vanilla, toi, pos)
     meta["trend"] = trend
@@ -469,7 +481,7 @@ def run(model, stints_all, method=None):
         else:
             if yr - 1 in final and trend:
                 prior = predicted_prior(final[yr - 1], trend, pos, toi[toi["season_year"] == yr - 1])
-            res, info = fit_season(by_year[yr], ctx, prior)
+            res, info = fit_season(by_year[yr], ctx, prior, lam=lam)
             final[yr] = res[["player_id", "off", "def"]]
         info["cv_mse_vanilla"] = v_info[yr]["cv_mse"]
         info["lambda_vanilla"] = v_info[yr]["lambda"]

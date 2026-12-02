@@ -31,11 +31,23 @@ RAPM (`python rapm/fit.py`, run in CI): xG-based regularized adjusted plus-minus
 power-play offence / penalty-kill defence → `data/rapm/rapm_pp_xg.parquet` (each with a `.meta.json`). Stints are
 built from shifts + strength + `data/xg/shot_xg.parquet` in [rapm/stints.py](rapm/stints.py); model and
 outputs are documented in [rapm/fit.py](rapm/fit.py). Each season's ratings use only that season's games;
-earlier seasons set the shrinkage target (Bacon's daisy-chained trend prior). Files are rewritten only when
+earlier seasons set the shrinkage target (Bacon's daisy-chained trend prior), with one ridge penalty per model
+for every season, picked by CV in a fit pooled over all seasons. Files are rewritten only when
 results change.
 
+Shooting talent and goaltending talent (`python xg/talent.py`, run in CI after RAPM): how much a shooter
+scores, and a goalie stops, beyond the xG of their shots on goal, per season year (regular season + playoffs)
+→ `data/talent/shooting_talent.parquet` and `data/talent/goaltending_talent.parquet` (+ `talent.meta.json`).
+A logistic regression with each shot's xG as a log-odds offset and ridge-penalised shooter and goalie terms,
+fitted together so goalies are judged against the shooters they faced and vice versa; one penalty per side,
+picked by game-grouped CV over all seasons, and RAPM's season-to-season trend prior. Ratings are log-odds
+(positive = better, for goalies too) plus goals added / saved over the player's shots. Shots on goal only
+(the feed has no missed shots), so shooting talent is finishing, not accuracy or shot quality. It is entirely
+separate from RAPM: RAPM is fitted on plain xG and never reads `data/talent`. Model and outputs are documented
+in [xg/talent.py](xg/talent.py).
+
 The workflow `.github/workflows/update.yml` runs daily (and on manual dispatch): ingest → normalize →
-xG scoring → RAPM → tests → commit `data/` → build → deploy to GitHub Pages. On Mondays it also re-fetches every game of the
+xG scoring → RAPM → shooting/goaltending talent → tests → commit `data/` → build → deploy to GitHub Pages. On Mondays it also re-fetches every game of the
 current season to pick up late corrections. Pushes to `main` rebuild and deploy without scraping.
 
 Tests (`python -m pytest -q`): unit tests for the strength, ingest and parsing rules, plus data checks on

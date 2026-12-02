@@ -50,6 +50,11 @@ jobs:
       - name: RAPM
         run: python rapm/fit.py
 
+      # Shooting / goaltending talent: goals beyond xG per shooter and goalie (data/talent;
+      # separate from RAPM, which stays on plain xG)
+      - name: Shooting and goaltending talent
+        run: python xg/talent.py
+
       # Unit tests + data checks; a failure stops the run before anything is committed or deployed
       - name: Tests
         run: python -m pytest -q

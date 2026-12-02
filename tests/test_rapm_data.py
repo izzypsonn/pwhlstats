@@ -77,3 +77,9 @@ def test_qualified_flags_match_the_cutoff(model):
     roles = [("qualified", "toi_5v5_s")] if m == "5v5" else [(f"{r}_qualified", f"{r}_toi_s") for r in ("pp", "pk")]
     for q, own in roles:
         assert (df[q] == (df[own] >= fit.MIN_TOI[m])).all()
+
+
+def test_every_season_uses_the_pooled_lambda(model):
+    _, _, meta = model
+    for y, info in meta["seasons"].items():
+        assert info["lambda"] == info["lambda_vanilla"] == meta["pooled"]["lambda"], y
