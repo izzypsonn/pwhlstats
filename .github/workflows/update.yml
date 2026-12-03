@@ -55,6 +55,10 @@ jobs:
       - name: Shooting and goaltending talent
         run: python xg/talent.py
 
+      # Skater Net Impact from RAPM, shooting talent and penalties (data/war; rewritten only when results change)
+      - name: Net Impact
+        run: python war/war.py
+
       # Unit tests + data checks; a failure stops the run before anything is committed or deployed
       - name: Tests
         run: python -m pytest -q

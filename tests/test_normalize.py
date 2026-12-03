@@ -88,6 +88,30 @@ def test_fix_goal_exits_extends_credited_skater_and_cuts_uncredited_teammate():
     assert nz.fix_goal_exits(ev2, onice, home, {}, "regular", 1, {}) == 0
     assert home[4]["clock_out_s"] == 803 and home[5]["clock_in_s"] == 803
 
+    # ... unless that faceoff is the post-goal faceoff logged early: not a stoppage
+    home = [sh(p, 1000, 700) for p in (1, 2, 3, 4)] + [sh(5, 900, 803), sh(6, 803, 750)]
+    ev3 = ev + [{"event": "faceoff", "event_idx": 8, "game_id": 1, "period": 1, "period_time_s": 398,
+                 "early_goal_faceoff": 1}]
+    assert nz.fix_goal_exits(ev3, onice, home, {}, "regular", 1, {}) == 1
+    assert home[4]["clock_out_s"] == 800 and home[5]["clock_in_s"] == 800
+
+
+def test_flag_early_goal_faceoffs():
+    def e(i, event, t, x=None, y=None, is_goal=None, period=1):
+        return {"event": event, "event_idx": i, "period": period, "period_time_s": t, "x": x, "y": y,
+                "is_goal": is_goal}
+    centre = lambda i, t, period=1: e(i, "faceoff", t, 300, 150, period=period)
+    ev = [centre(1, 100), e(2, "shot", 101, 500, 150, 1), e(3, "goal", 101), e(4, "hit", 130, 200, 50),  # early
+          centre(5, 200), e(6, "shot", 201, 500, 150, 1), e(7, "goal", 201), centre(8, 201),  # real centre FO after
+          centre(9, 300), e(10, "shot", 305, 500, 150, 1),                                    # 5 s: too long
+          centre(11, 400), e(12, "shot", 401, 500, 150, 0),                                   # saved
+          e(13, "faceoff", 500, 100, 50), e(14, "shot", 501, 500, 150, 1),                    # zone dot
+          centre(15, 600), e(16, "shot", 601, 500, 150, 1), e(17, "shootout", 601)]           # nothing after: early
+    nz.flag_early_goal_faceoffs(ev)
+    flagged = [x["event_idx"] for x in ev if x.get("early_goal_faceoff") == 1]
+    assert flagged == [1, 15]
+    assert all("early_goal_faceoff" in x for x in ev if x["event"] == "faceoff")
+
 
 def test_fix_goal_exits_splits_a_teammate_shift_that_spans_the_goal():
     sh = lambda pid, cin, cout: {"player_id": pid, "side": "home", "period": 1, "clock_in_s": cin,

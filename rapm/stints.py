@@ -14,7 +14,9 @@ in-play convention used for event_on_ice_derived and the xG shift features: a pl
 finishing a shift at t is on for an event at t, one arriving at t is not. A stint
 (start_s, end_s] gets the shots with start_s < t <= end_s (the first stint of a
 period also takes t = 0), matching how the strength table assigns in-play events.
-A faceoff at t is a stoppage event and belongs to the stint starting at t.
+A faceoff at t is a stoppage event and belongs to the stint starting at t. A post-goal
+centre faceoff that the feed logs before its goal (1-2 s early, see
+events.early_goal_faceoff, from ingest/normalize.py) is moved to the goal's second.
 
 Boundaries are every shift start/end, every strength row boundary and every
 faceoff. Overtime is cut at the first goal of the period (sudden death): the
@@ -97,10 +99,20 @@ def load(con=None):
         SELECT game_id, period, period_time_s AS t, team_id FROM {src['events']}
         WHERE event = 'goal' AND period IS NOT NULL AND period_time_s IS NOT NULL AND game_id IN {ids}
     """).df()
+    # post-goal centre faceoffs the feed logs before their goal (events.early_goal_faceoff)
+    # are moved to the goal's second, so they start the stint after the goal
     d["faceoffs"] = con.sql(f"""
-        SELECT game_id, period, period_time_s AS t, x FROM {src['events']}
-        WHERE event = 'faceoff' AND period IS NOT NULL AND period_time_s IS NOT NULL AND game_id IN {ids}
-        QUALIFY row_number() OVER (PARTITION BY game_id, period, period_time_s ORDER BY event_idx DESC) = 1
+        WITH ev AS (SELECT * FROM {src['events']} WHERE period IS NOT NULL AND game_id IN {ids}),
+        moved AS (
+            SELECT f.game_id, f.event_idx, min(s.period_time_s) AS goal_t
+            FROM ev f JOIN ev s ON s.game_id = f.game_id AND s.period = f.period AND s.event_idx > f.event_idx
+             AND s.event = 'shot' AND s.is_goal = 1
+            WHERE f.early_goal_faceoff = 1 GROUP BY ALL
+        )
+        SELECT e.game_id, e.period, coalesce(m.goal_t, e.period_time_s) AS t, e.x
+        FROM ev e LEFT JOIN moved m USING (game_id, event_idx)
+        WHERE e.event = 'faceoff' AND e.period_time_s IS NOT NULL
+        QUALIFY row_number() OVER (PARTITION BY e.game_id, e.period, t ORDER BY e.event_idx DESC) = 1
     """).df()
     d["ends"] = con.sql(f"""
         SELECT game_id, period, team_id, avg((x > 300)::INT) > 0.5 AS att_far FROM {src['events']}

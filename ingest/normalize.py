@@ -73,6 +73,9 @@ CREATE TABLE events (
     -- behind the red line on the wrong side for its team that period, against a goalie
     -- in net); 0 = other shots/goals with coordinates. See flag_mirrored_coords().
     coords_mirrored INTEGER,
+    -- 1 = a post-goal centre faceoff the feed logged BEFORE its goal (see
+    -- flag_early_goal_faceoffs); 0 = other faceoffs. The faceoff belongs at the goal's second.
+    early_goal_faceoff INTEGER,
     extra TEXT, PRIMARY KEY (game_id, event_idx));
 CREATE TABLE event_players (
     game_id INTEGER, event_idx INTEGER, player_id INTEGER REFERENCES players, role TEXT,
@@ -498,6 +501,43 @@ def game_rows(sched, have_pbp, col):
     return out
 
 
+# The feed sometimes logs the centre-ice faceoff that follows a goal BEFORE the goal's
+# shot row, 1-2 s earlier, with no centre faceoff after the goal (40 faceoffs on
+# 2026-12-02). In those games the shifts log the post-goal line change at the
+# faceoff's second too: at 44 such team-goals the plus/minus lists match the lineup
+# before the faceoff (176 of 217 listed skaters) far better than the one after it (78).
+# Uses: xG features leave the faceoff out of the previous-event sequence (otherwise
+# only goals get "faceoff ~1 s before": an outcome leak), rapm/stints.py moves it to
+# the goal's second, and fix_goal_exits does not count it as a stoppage.
+EARLY_GOAL_FACEOFF_S = 3
+CENTRE_DOT_UNITS = 15
+
+
+def flag_early_goal_faceoffs(ev):
+    """Set early_goal_faceoff on faceoff rows (in place). In each period's event
+    sequence without goal and shootout rows (by event_idx), a faceoff at the centre dot
+    (within CENTRE_DOT_UNITS of x 300, y 150) is flagged when the next event is a
+    scoring shot at most EARLY_GOAL_FACEOFF_S later and the event after that shot is
+    not a centre faceoff."""
+    def centre(e):
+        return (e is not None and e.get("event") == "faceoff" and e.get("x") is not None and e.get("y") is not None
+                and abs(e["x"] - 300) < CENTRE_DOT_UNITS and abs(e["y"] - 150) < CENTRE_DOT_UNITS)
+    by_period = {}
+    for e in sorted(ev, key=lambda e: e["event_idx"]):
+        if e.get("event") == "faceoff":
+            e["early_goal_faceoff"] = 0
+        if e.get("event") not in ("goal", "shootout") and e.get("period") is not None:
+            by_period.setdefault(e["period"], []).append(e)
+    for seq in by_period.values():
+        for k, e in enumerate(seq):
+            nxt = seq[k + 1] if k + 1 < len(seq) else None
+            after = seq[k + 2] if k + 2 < len(seq) else None
+            if (centre(e) and nxt is not None and nxt.get("event") == "shot" and nxt.get("is_goal") == 1
+                    and e.get("period_time_s") is not None and nxt.get("period_time_s") is not None
+                    and nxt["period_time_s"] - e["period_time_s"] <= EARLY_GOAL_FACEOFF_S and not centre(after)):
+                e["early_goal_faceoff"] = 1
+
+
 def flag_mirrored_coords(ev, strength_rows, home_team_id):
     """Set coords_mirrored on shot/goal rows (in place). A team shoots at one end per
     period; its end is where most of its shots that period are (x > 300 or not).
@@ -584,6 +624,7 @@ def fill_goal_lists(ev, eplayers, onice, shifts, goalie_side, season_type, home_
 # goals, 2 more players are on for their own events and none are taken off; shooters
 # and faceoff takers elsewhere are unchanged. Without the no-stoppage condition the
 # swap took 25 teammates off for the faceoff that started the play, which they took.
+# Faceoffs flagged early_goal_faceoff are not stoppages here: they follow the goal.
 # Late entries (credited skater's shift starting just after the goal) are left alone.
 GOAL_EXIT_MAX_S = 15
 
@@ -609,7 +650,8 @@ def fix_goal_exits(ev, onice, shifts, goalie_side, season_type, home_team_id, po
         lists.setdefault(i, {"plus": set(), "minus": set()})[pm].add(pid)
     stops = {}
     for e in ev:
-        if e.get("event") in ("faceoff", "goal", "penalty") and e.get("period") and e.get("period_time_s") is not None:
+        if (e.get("event") in ("faceoff", "goal", "penalty") and e.get("period") and e.get("period_time_s") is not None
+                and not e.get("early_goal_faceoff")):  # logged early: really the stoppage after the goal
             stops.setdefault(int(e["period"]), set()).add(int(e["period_time_s"]))
     n = 0
     for e in ev:
@@ -746,6 +788,7 @@ def main(raw, out, clean):
                                    if "events" in payload else ([], [], []))
             sh = parse_shifts(gid, json.loads(payload["shifts"]), col) if "shifts" in payload else []
             have_pbp.add(gid)
+            flag_early_goal_faceoffs(ev)
             tally["games"] += 1
             tally["events"] += len(ev)
             tally["shifts"] += len(sh)

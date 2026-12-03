@@ -46,8 +46,27 @@ picked by game-grouped CV over all seasons, and RAPM's season-to-season trend pr
 separate from RAPM: RAPM is fitted on plain xG and never reads `data/talent`. Model and outputs are documented
 in [xg/talent.py](xg/talent.py).
 
+Skater Net Impact (`python war/war.py`, run in CI after talent): a per-season talent rating → `data/war/skater_war.parquet`
+(+ `war.meta.json`). Each skater plays one context-free average game (pooled league shares of 5v5 / PP / PK time,
+position-average shot volume, net xG per power-play minute). 5v5 RAPM, PP / PK RAPM, shooting talent and a shrunk
+rate of power-play-creating penalties taken (penalty shots cost 0.33 xG; drawn penalties aren't in the feed) become
+goals per 60 above an average skater at the same position. That total is shown as 5 × its z-score against the season's
+regulars (the 18 × teams skaters with the most TOI), so regulars have mean 0 and SD 5; the components add up to Net
+Impact. It estimates talent, not value provided. Details are in [war/war.py](war/war.py); the site's Stats → Net
+Impact page shows it.
+
+Site stat tables (`stats/tables.py`, run by the Framework loader `src/data/stats.zip.py` at build time): team,
+skater and goalie stats per game and situation (5v5, other even strength, PP, PK, own / opponent net empty),
+plus a games table (season, date, whether shift data is usable) and Gold Plan standings per season
+(elimination by max-flow over remaining games). The Teams, Skaters and Goalies pages add the per-game rows up in
+the browser for any set of seasons or date range, season type, situation and team. Shots are shots on goal and
+xG is plain xG (no missed shots in the feed, so no Corsi / Fenwick). Skater TOI and on-ice shots / xG reuse the
+RAPM stints; on-ice goals use the league's on-ice lists. Definitions are in the module docstring;
+`tests/test_stats.py` checks that the tables agree with each other and with the source data, and that the Gold
+Plan standings match the league's official 2026 results.
+
 The workflow `.github/workflows/update.yml` runs daily (and on manual dispatch): ingest → normalize →
-xG scoring → RAPM → shooting/goaltending talent → tests → commit `data/` → build → deploy to GitHub Pages. On Mondays it also re-fetches every game of the
+xG scoring → RAPM → shooting/goaltending talent → Net Impact → tests → commit `data/` → build → deploy to GitHub Pages. On Mondays it also re-fetches every game of the
 current season to pick up late corrections. Pushes to `main` rebuild and deploy without scraping.
 
 Tests (`python -m pytest -q`): unit tests for the strength, ingest and parsing rules, plus data checks on

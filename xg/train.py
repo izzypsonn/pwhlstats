@@ -69,6 +69,7 @@ FOLD_SEED = 1
 def settings():
     """Feature settings a model depends on (stored in its meta; score.py checks them)."""
     return {"rebound_s": list(F.REBOUND_S), "royal_road_deg": F.ROYAL_ROAD_DEG,
+            "misordered_fo_s": F.MISORDERED_FO_S,
             "x_per_ft": F.X_PER_FT, "y_per_ft": F.Y_PER_FT, "goal_line_ft": F.GOAL_LINE_FT,
             "xg_empty_net": F.XG_EMPTY_NET, "xg_penalty_shot": F.XG_PENALTY_SHOT}
 

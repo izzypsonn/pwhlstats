@@ -75,6 +75,39 @@ def test_events_look_like_hockey(t):
     assert 0.0 < (sog.coords_mirrored == 1).mean() < 0.03  # 1.3%
 
 
+def test_early_goal_faceoffs_flagged_at_a_normal_rate(t):
+    """normalize.flag_early_goal_faceoffs: post-goal centre faceoffs logged before their
+    goal. A jump means the feed got worse (or the rule matches something new); every
+    flagged faceoff must be followed by a scoring shot."""
+    ev = t["events"]
+    fo = ev[ev.event == "faceoff"]
+    assert fo.early_goal_faceoff.notna().all()
+    flagged = fo[fo.early_goal_faceoff == 1]
+    n_goals = (ev.event == "goal").sum()
+    assert 0 < len(flagged) / n_goals < 0.05                       # 40 / 1634 = 2.4% on 2026-12-03
+    assert flagged.groupby("game_id").size().max() <= 4            # 3
+    seq = ev[~ev.event.isin(["goal", "shootout"]) & ev.period.notna()].sort_values(["game_id", "event_idx"])
+    nxt = seq.groupby(["game_id", "period"]).shift(-1)
+    after = nxt.loc[(seq.early_goal_faceoff.fillna(0) == 1).to_numpy()]
+    assert ((after.event == "shot") & (after.is_goal == 1)).all()
+
+
+def test_no_goal_leak_right_after_faceoffs(t):
+    """Shots on goal at most 2 s after a faceoff (in the xG previous-event sequence:
+    no goal / shootout rows, no early_goal_faceoff) are weak shots off the draw: 1.1%
+    goals (6 / 564) on 2026-12-03. Events logged out of order around goals show up here
+    as a high goal rate: 7.5% before early goal faceoffs were flagged. That is an
+    outcome leak into the xG features, so retrain only once this passes."""
+    ev = t["events"]
+    seq = ev[~ev.event.isin(["goal", "shootout"]) & ev.period.notna() & (ev.early_goal_faceoff.fillna(0) != 1)]
+    seq = seq.sort_values(["game_id", "event_idx"])
+    prev = seq.groupby(["game_id", "period"])[["event", "period_time_s"]].shift(1)
+    quick = (seq.event == "shot") & (prev.event == "faceoff") & (seq.period_time_s - prev.period_time_s <= 2)
+    shots = seq[quick]
+    assert len(shots) > 300                                        # 564
+    assert shots.is_goal.mean() < 0.04, f"{int(shots.is_goal.sum())} goals in {len(shots)} shots <= 2 s after a faceoff"
+
+
 def test_goals_are_also_logged_as_shots(t):
     ev = t["events"]
     g = ev[ev.event == "goal"][["game_id", "period", "period_time_s"]]

@@ -1,0 +1,48 @@
+{
+  "model": "Net Impact (skater)",
+  "built": "2026-12-03T06:19:51+00:00",
+  "units": "gaa_* in goals per 60 of an average game vs an average skater at the position; net_impact and ni_* in 5 x SDs of the season's regulars' GAA/60",
+  "scale": 5,
+  "average_game": {
+    "w_5v5": 0.826372,
+    "w_pp": 0.077262,
+    "w_pk": 0.077262,
+    "w_unmodelled": 0.019103,
+    "net_pp_xg_per_min": 0.078547,
+    "shots60": {
+      "D": 3.919146,
+      "F": 6.901326
+    },
+    "penalty_shot_xg": 0.33
+  },
+  "penalty_prior_hours": {
+    "position_average": 8.036311,
+    "carried": 18.027231
+  },
+  "penalty_shots": 12,
+  "penalty_shots_linked": 7,
+  "skaters_per_team": 18,
+  "seasons": {
+    "2024": {
+      "teams": 6,
+      "regulars": 108,
+      "regular_min_toi_min": 180.6,
+      "gaa60_mean": -0.022711,
+      "gaa60_sd": 0.132837
+    },
+    "2025": {
+      "teams": 6,
+      "regulars": 108,
+      "regular_min_toi_min": 250.166667,
+      "gaa60_mean": -0.00984,
+      "gaa60_sd": 0.128347
+    },
+    "2026": {
+      "teams": 8,
+      "regulars": 144,
+      "regular_min_toi_min": 205.316667,
+      "gaa60_mean": -0.014607,
+      "gaa60_sd": 0.136349
+    }
+  }
+}

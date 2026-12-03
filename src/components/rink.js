@@ -1,0 +1,184 @@
+import * as d3 from "npm:d3";
+
+// Team card figure (data: stats/cards.py), drawn to look like the shotmap notebook's
+// matplotlib figure (title and credit line left to the page): white ice, hockey_rink NHLRink-style markings, the team logo
+// in the centre circle, filled contours at 25 levels with extended ends, and a
+// vertical colour bar per panel. Units in the SVGs are feet, centre ice at 0,0,
+// +y up (SVG y = -y); the defensive zone (shots against) is the offensive-zone
+// grid turned 180 degrees, as the notebook's (-x, -y).
+
+const L = 100, W = 42.5, CORNER = 28;
+const RED = "#ff0000", BLUE = "#0000ff", BOARDS = "currentColor"; // boards: the page text colour
+const FONT = `"DejaVu Sans", "Bitstream Vera Sans", Verdana, Geneva, sans-serif`; // matplotlib's default
+// 24 levels = 23 bands, so the middle band (around 0) is the colormap's white
+// midpoint (the notebook had 25 levels, which put 0 on a band edge)
+const LEVELS = 24;
+
+// colormaps (matplotlib, linear in RGB between stops): bwr, the notebook's
+// special-teams gradient, RdGy_r
+const linear = (stops) => d3.piecewise(d3.interpolateRgb, stops);
+const CMAPS = {
+  ev: linear(["#0000ff", "#ffffff", "#ff0000"]),
+  st: linear(["#7a00ff", "#ffffff", "#ff1991"]),
+  fin: linear(["#1a1a1a", "#4d4d4d", "#878787", "#bababa", "#e0e0e0", "#ffffff",
+    "#fddbc7", "#f4a582", "#d6604d", "#b2182b", "#67001f"])
+};
+// font sizes: matplotlib points -> feet, measured off the notebook's figure
+const PT = 0.205;
+
+/** Level edges and band colours: band k (between level k and k + 1) and the two
+ *  extensions (below the first level, above the last) take the map's ends. */
+function bands(scale, max) {
+  const levels = d3.range(LEVELS).map((k) => -max + (2 * max * k) / (LEVELS - 1));
+  const n = LEVELS - 1;
+  const cmap = CMAPS[scale];
+  return {levels, below: cmap(0), above: cmap(1), colors: d3.range(n).map((k) => cmap((k + 0.5) / n))};
+}
+
+/** The rink markings over the heatmap (NHLRink with the notebook's options: red
+ *  line broken by the centre circle, no centre dot, referee circle, nets or
+ *  trapezoid, unfilled creases). */
+function markings(g, clipId) {
+  const line = (x1, y1, x2, y2, stroke, w) => g.append("line").attr("x1", x1).attr("y1", y1).attr("x2", x2)
+    .attr("y2", y2).attr("stroke", stroke).attr("stroke-width", w);
+  const thin = 2 / 12;
+  for (const s of [-1, 1]) {
+    // goal line, blue line, crease
+    line(89 * s, -W, 89 * s, W, RED, thin).attr("clip-path", `url(#${clipId})`);
+    g.append("rect").attr("x", s > 0 ? 25 : -26).attr("y", -W).attr("width", 1).attr("height", 2 * W).attr("fill", BLUE);
+    const cx = 89 * s, front = Math.sqrt(36 - 16);
+    g.append("path").attr("fill", "none").attr("stroke", RED).attr("stroke-width", thin)
+      .attr("d", `M${cx},-4 L${cx - front * s},-4 A6,6 0 0 ${s > 0 ? 0 : 1} ${cx - front * s},4 L${cx},4`);
+    for (const y of [-22, 22]) {
+      // end-zone faceoff circle with hash marks and the L marks around the dot
+      const fx = 69 * s;
+      g.append("circle").attr("cx", fx).attr("cy", y).attr("r", 15).attr("fill", "none").attr("stroke", RED)
+        .attr("stroke-width", thin);
+      for (const dx of [-2.875, 2.875]) for (const sy of [-1, 1]) line(fx + dx, y + 14.9 * sy, fx + dx, y + 17 * sy, RED, thin);
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        line(fx + 2 * sx, y + 0.75 * sy, fx + 6 * sx, y + 0.75 * sy, RED, thin);
+        line(fx + 2 * sx, y + 0.75 * sy, fx + 2 * sx, y + 3.75 * sy, RED, thin);
+      }
+      g.append("circle").attr("cx", fx).attr("cy", y).attr("r", 1).attr("fill", RED);
+      g.append("circle").attr("cx", 20 * s).attr("cy", y).attr("r", 1).attr("fill", RED); // neutral-zone dot
+    }
+  }
+  // red line, broken by the centre circle
+  const r = 15 + 1 / 12;
+  g.append("rect").attr("x", -0.5).attr("y", -W).attr("width", 1).attr("height", W - r).attr("fill", RED)
+    .attr("clip-path", `url(#${clipId})`);
+  g.append("rect").attr("x", -0.5).attr("y", r).attr("width", 1).attr("height", W - r).attr("fill", RED)
+    .attr("clip-path", `url(#${clipId})`);
+  g.append("circle").attr("r", 15).attr("fill", "none").attr("stroke", BLUE).attr("stroke-width", thin);
+}
+
+/** One panel: rink + heatmap + stats in the neutral zone + colour bar on the right. */
+function panel({grid, left, right, scale, max, store, logo, title, leftText, rightText, note, barLabel, tickDigits}) {
+  const id = `rink-${Math.random().toString(36).slice(2, 9)}`;
+  const {levels, below, above, colors} = bands(scale, max);
+  const contours = d3.contours().size([grid.nx, grid.ny]).thresholds(levels);
+  const svg = d3.create("svg").attr("class", "card-panel-svg").attr("viewBox", [-103, -53, 240, 115]);
+  svg.append("text").attr("y", -47).attr("text-anchor", "middle").attr("dominant-baseline", "middle")
+    .attr("font-size", 20 * PT).attr("fill", "currentColor").text(title);
+
+  svg.append("clipPath").attr("id", id)
+    .append("rect").attr("x", -L).attr("y", -W).attr("width", 2 * L).attr("height", 2 * W).attr("rx", CORNER);
+  const ice = svg.append("g").attr("clip-path", `url(#${id})`);
+  ice.append("rect").attr("x", -L).attr("y", -W).attr("width", 2 * L).attr("height", 2 * W).attr("fill", "#ffffff");
+  for (const [values, rotate] of [[right, false], [left, true]]) {
+    // grid units: d3.contours puts value (i, j) at (i + 0.5, j + 0.5); grid point
+    // (i, j) is at x0 + i dx, y0 - j dy feet. Like contourf, fill only between the
+    // first and last points (blue line to goal line).
+    const outer = ice.append("g").attr("transform",
+      `${rotate ? "rotate(180) " : ""}translate(${grid.x0 - grid.dx / 2},${-grid.y0 - grid.dy / 2}) ` +
+      `scale(${grid.dx},${grid.dy})`);
+    const zone = `${id}-${rotate ? "def" : "off"}`;
+    outer.append("clipPath").attr("id", zone)
+      .append("rect").attr("x", 0.5).attr("y", 0.5).attr("width", grid.nx - 1).attr("height", grid.ny - 1);
+    const g = outer.append("g").attr("clip-path", `url(#${zone})`);
+    g.append("rect").attr("width", grid.nx).attr("height", grid.ny).attr("fill", below);
+    g.selectAll("path")
+      .data(contours(values.map((v) => v / store)))
+      .join("path")
+      .attr("d", d3.geoPath())
+      .attr("fill", (d) => {
+        const k = levels.indexOf(d.value);
+        return k === LEVELS - 1 ? above : colors[k];
+      });
+  }
+  markings(svg.append("g"), id);
+  // logo in the centre circle (CircularImage, radius 14)
+  const lc = `${id}-logo`;
+  svg.append("clipPath").attr("id", lc).append("circle").attr("r", 14);
+  svg.append("image").attr("href", logo).attr("x", -10).attr("y", -9).attr("width", 20).attr("height", 18)
+    .attr("clip-path", `url(#${lc})`);
+  svg.append("rect").attr("x", -L).attr("y", -W).attr("width", 2 * L).attr("height", 2 * W).attr("rx", CORNER)
+    .attr("fill", "none").attr("stroke", BOARDS).attr("stroke-width", 1);
+
+  // stats in the neutral zone, as the notebook's text at (+-12.5, -34)
+  for (const [x, lines] of [[-12.5, leftText], [12.5, rightText]]) {
+    const t = svg.append("text").attr("x", x).attr("y", 34).attr("text-anchor", "middle").attr("font-size", 15 * PT);
+    lines.forEach((s, i) => t.append("tspan").attr("x", x).attr("dy", i === 0 ? `${-0.6 * (lines.length - 1)}em` : "1.2em").text(s));
+  }
+  if (note) {
+    const t = svg.append("text").attr("x", -12.5).attr("y", 39.2).attr("text-anchor", "middle").attr("font-size", 6.5 * PT)
+      .attr("fill-opacity", 0.7);
+    note.forEach((s, i) => t.append("tspan").attr("x", -12.5).attr("dy", i === 0 ? 0 : "1.2em").text(s));
+  }
+
+  // colour bar: 24 bands with triangle ends, 9 ticks
+  const bx = 113, bw = 4.5, top = -W + 5, h = 2 * W - 10, tri = 5;
+  const by = (v) => top + h * (1 - (v + max) / (2 * max));
+  const bar = svg.append("g");
+  colors.forEach((c, k) => bar.append("rect").attr("x", bx).attr("width", bw)
+    .attr("y", by(levels[k + 1])).attr("height", by(levels[k]) - by(levels[k + 1]) + 0.05).attr("fill", c));
+  bar.append("path").attr("d", `M${bx},${top} L${bx + bw / 2},${top - tri} L${bx + bw},${top} Z`).attr("fill", above);
+  bar.append("path").attr("d", `M${bx},${top + h} L${bx + bw / 2},${top + h + tri} L${bx + bw},${top + h} Z`).attr("fill", below);
+  bar.append("path").attr("fill", "none").attr("stroke", "currentColor").attr("stroke-width", 0.13)
+    .attr("d", `M${bx},${top} L${bx + bw / 2},${top - tri} L${bx + bw},${top} L${bx + bw},${top + h} ` +
+      `L${bx + bw / 2},${top + h + tri} L${bx},${top + h} Z`);
+  for (let k = 0; k <= 8; k++) { // 9 ticks, -max to max (no longer on band edges)
+    const v = -max + (max * k) / 4, y = by(v);
+    bar.append("line").attr("x1", bx + bw).attr("x2", bx + bw + 0.6).attr("y1", y).attr("y2", y)
+      .attr("stroke", "currentColor").attr("stroke-width", 0.13);
+    bar.append("text").attr("x", bx + bw + 1).attr("y", y).attr("dominant-baseline", "middle").attr("font-size", 10 * PT)
+      .attr("fill", "currentColor").text((Math.abs(v) < 1e-12 ? 0 : v).toFixed(tickDigits).replace("-", "−"));
+  }
+  const lab = bar.append("text").attr("x", bx + bw / 2).attr("y", top + h + tri + 3.5).attr("text-anchor", "middle")
+    .attr("font-size", 10 * PT).attr("fill", "currentColor");
+  barLabel.forEach((s, i) => lab.append("tspan").attr("x", bx + bw / 2).attr("dy", i === 0 ? 0 : "1.2em").text(s));
+  return svg.node();
+}
+
+/** The card's three panels (the page carries the title). Text off the ice is in
+ *  the page's text colour; the stats on the (white) ice stay black. */
+export function teamCard({data, card, logo}) {
+  const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ({1: "st", 2: "nd", 3: "rd"}[n % 10] ?? "th"));
+  const div = document.createElement("div");
+  div.className = "team-card";
+  div.style.fontFamily = FONT;
+
+  const m = card.maps, g = data.grid, st = data.store;
+  div.append(panel({
+    grid: g, left: m.ev_def, right: m.ev_off, scale: "ev", max: data.scales.ev, store: st.ev, logo,
+    title: "5v5", tickDigits: 4,
+    leftText: ["xGA/60:", `${card.xga60.toFixed(2)} (${ord(card.xga60_rank)})`],
+    rightText: ["xGF/60:", `${card.xgf60.toFixed(2)} (${ord(card.xgf60_rank)})`],
+    barLabel: ["xG Above Average", "per 60 min ⋅ 4 ft²"]
+  }));
+  div.append(panel({
+    grid: g, left: m.pk, right: m.pp, scale: "st", max: data.scales.st, store: st.st, logo,
+    title: "Special Teams", tickDigits: 3,
+    leftText: ["PK xGA/60:", `${card.pk_xga60.toFixed(2)} (${ord(card.pk_xga60_rank)})`],
+    rightText: ["PP xGF/60:", `${card.pp_xgf60.toFixed(2)} (${ord(card.pp_xgf60_rank)})`],
+    barLabel: ["xG Above Average", "per 60 min ⋅ 4 ft²"]
+  }));
+  div.append(panel({
+    grid: g, left: m.sv, right: m.fin, scale: "fin", max: data.scales.fin, store: st.fin, logo,
+    title: "Saving/Finishing", tickDigits: 3,
+    leftText: ["dSv:", `${card.dsv.toFixed(2)}% (${ord(card.dsv_rank)})`],
+    rightText: ["dSh:", `${card.dsh.toFixed(2)}% (${ord(card.dsh_rank)})`],
+    barLabel: ["sh% Above Expected", "per 4 ft²"]
+  }));
+  return div;
+}

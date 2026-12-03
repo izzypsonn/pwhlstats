@@ -16,7 +16,8 @@ Duplicates in the feed (normalize.py keeps them all):
     `goal` row when it scores. Penalty shots come from the `penaltyshot` events
     (penalty_shots()) and get a fixed xG; they are not model rows.
 Goal rows are left out of the "previous event" sequence (otherwise every goal would
-be the previous event of the next shot).
+be the previous event of the next shot), and so are post-goal faceoffs the feed logs
+before their goal (MISORDERED_FO_S).
 
 Coordinates: x 0-600 along the rink, y 0-300 across, absolute (not per team). A team
 shoots at one end per period. The end is where most of its shots that period are,
@@ -47,6 +48,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLEAN = ROOT / "data" / "clean"
 sys.path.insert(0, str(ROOT / "ingest"))
 from strength import period_len  # noqa: E402  (same period lengths as the strength table)
+from normalize import EARLY_GOAL_FACEOFF_S  # noqa: E402
 
 # Rink geometry in feed units: 600 x 300 units for an NHL-size 200 x 85 ft rink (PWHL
 # rinks are NHL size), goal line 11 ft from the end boards. Faceoff-dot positions in
@@ -64,6 +66,13 @@ XG_PENALTY_SHOT = 0.33
 REBOUND_S = (3,)          # one is_rebound_<n>s flag per window: same team's shot on goal <= n s before
 ROYAL_ROAD_DEG = 20       # crossed = previous event on the other side AND angle change >= this
 CLOCK_RESOLUTION_S = 1    # times are whole seconds: speed uses at least 1 s
+# Post-goal centre faceoffs the feed logs before their goal (events.early_goal_faceoff,
+# set by ingest/normalize.flag_early_goal_faceoffs with this window) are left out of the
+# previous-event sequence. Left in, those goals - and only goals - get "faceoff at
+# centre ice ~1 s before" as their previous event: an outcome leak (CV log loss looks
+# 4.4e-4 better with it, 2026-12-02).
+MISORDERED_FO_S = EARLY_GOAL_FACEOFF_S
+
 
 # Fixed category levels. Never infer them from the data, or a season missing a
 # level would shift the codes the saved model was trained on. New values in the
@@ -110,6 +119,15 @@ SQL = """
 WITH games AS (
     SELECT g.game_id, g.season_id, g.home_team_id, g.visiting_team_id, s.season_type
     FROM {games} g JOIN {seasons} s USING (season_id)
+), ordered AS (
+    -- faceoffs carry no team_id; they belong to the team that won them (home_win).
+    -- Post-goal faceoffs the feed logs before their goal are left out (MISORDERED_FO_S).
+    SELECT e.*, CASE WHEN e.event = 'faceoff' AND e.home_win IS NOT NULL
+                     THEN CASE WHEN e.home_win = 1 THEN g.home_team_id ELSE g.visiting_team_id END
+                     ELSE e.team_id END AS ev_team
+    FROM {events} e JOIN games g USING (game_id)
+    WHERE e.event NOT IN ('goal', 'shootout') AND e.period IS NOT NULL
+      AND coalesce(e.early_goal_faceoff, 0) = 0
 ), seq AS (           -- the event sequence, without the duplicate goal rows and shootout
     SELECT e.*,
            lag(event)         OVER w AS prev_event_raw,
@@ -117,14 +135,7 @@ WITH games AS (
            lag(period_time_s) OVER w AS prev_t,
            lag(x)             OVER w AS prev_x,
            lag(y)             OVER w AS prev_y
-    FROM (
-        -- faceoffs carry no team_id; they belong to the team that won them (home_win)
-        SELECT e.*, CASE WHEN e.event = 'faceoff' AND e.home_win IS NOT NULL
-                         THEN CASE WHEN e.home_win = 1 THEN g.home_team_id ELSE g.visiting_team_id END
-                         ELSE e.team_id END AS ev_team
-        FROM {events} e JOIN games g USING (game_id)
-        WHERE e.event NOT IN ('goal', 'shootout') AND e.period IS NOT NULL
-    ) e
+    FROM ordered e
     WINDOW w AS (PARTITION BY game_id, period ORDER BY event_idx)
 ), shots AS (
     SELECT * FROM seq WHERE event = 'shot' AND x IS NOT NULL AND period_time_s IS NOT NULL

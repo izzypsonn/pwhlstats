@@ -1,0 +1,1015 @@
+@import url("observablehq:default.css");
+@import url("observablehq:theme-air.css") (prefers-color-scheme: light);
+@import url("observablehq:theme-near-midnight.css") (prefers-color-scheme: dark);
+
+/* Background with a faint PWHL-purple tint. The themes derive every other
+   background / border shade from these base colours, so they follow along. */
+:root {
+  --pwhl-purple: #350282; /* league primary (thepwhl.com design tokens: primary1-pr7) */
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --theme-background-a: color-mix(in srgb, var(--pwhl-purple) 15%, #ffffff);
+    --dropdown-background: color-mix(in srgb, #ffffff 55%, var(--theme-background));
+    /* stat tables and the phone filter box: a shade darker than the page */
+    --panel-background: color-mix(in srgb, #000000 4%, var(--theme-background));
+    --panel-border: var(--theme-foreground-fainter);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --theme-background-b: color-mix(in srgb, var(--pwhl-purple) 10%, #161616);
+    --dropdown-background: color-mix(in srgb, #ffffff 5%, var(--theme-background));
+    /* stat tables and the phone filter box: a shade lighter than the page */
+    --panel-background: var(--dropdown-background);
+    --panel-border: var(--theme-foreground-faint);
+  }
+}
+
+/* Accent: PWHL purple, lightened in dark mode to stay visible. It replaces the
+   theme's blue focus colour (sorted column, sort arrows, active nav underline)
+   and colours checkboxes, hovers and the header dropdowns. */
+:root {
+  --accent: color-mix(in srgb, var(--pwhl-purple) 75%, #ffffff);
+  --theme-foreground-focus: var(--accent);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: color-mix(in srgb, var(--pwhl-purple) 45%, #ffffff);
+  }
+}
+input[type="checkbox"],
+input[type="radio"],
+select {
+  accent-color: var(--accent);
+}
+
+/* --- fonts ---------------------------------------------------------------- */
+/* Poppins (the league's typeface) for titles, prose and all controls; tables keep
+   the narrower system sans for numbers, with Barlow Condensed (stand-in for the
+   league's accent face) on the column headers. */
+:root {
+  --poppins: "Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --condensed: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --serif: var(--poppins); /* Framework's prose font (titles, paragraphs, notes) */
+}
+h1 {
+  font-family: var(--poppins);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.topnav,
+.controls {
+  --sans-serif: var(--poppins); /* nav, filter bar, dropdowns and their menus */
+}
+#observablehq-header,
+.topnav {
+  font-family: var(--poppins); /* Framework sets the header's font directly */
+}
+
+/* --- top navigation ------------------------------------------------------ */
+.topnav {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  width: 100%;
+  white-space: nowrap;
+}
+.topnav a {
+  color: var(--theme-foreground-muted);
+  text-decoration: none;
+  padding: 0.2rem 0;
+  border-bottom: solid 2px transparent;
+}
+.topnav a:hover {
+  color: var(--accent);
+}
+.topnav a.brand {
+  color: var(--theme-foreground);
+  font-weight: 700;
+}
+.topnav-links {
+  display: flex;
+  gap: 1.25rem;
+}
+.topnav-links a.active {
+  color: var(--theme-foreground);
+}
+.dropdown {
+  position: relative;
+}
+.dropdown > button {
+  font: inherit;
+  color: var(--theme-foreground-muted);
+  background: none;
+  border: none;
+  border-bottom: solid 2px transparent;
+  padding: 0.2rem 0;
+  cursor: pointer;
+}
+.dropdown > button:hover,
+.dropdown:hover > button,
+.dropdown:focus-within > button {
+  color: var(--accent);
+}
+.dropdown > button.active {
+  color: var(--theme-foreground);
+  border-bottom-color: var(--theme-foreground-focus);
+}
+.dropdown > button span {
+  font-size: 0.75em;
+}
+.dropdown .menu {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: -0.75rem;
+  min-width: 10rem;
+  padding: 0.35rem 0;
+  margin-top: 0.25rem;
+  background: var(--dropdown-background);
+  border: solid 1px color-mix(in srgb, var(--accent) 35%, var(--dropdown-background));
+  border-top: solid 2px var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+  font-weight: 400;
+  font-size: 14px;
+}
+/* invisible bridge so the menu stays open while the pointer moves down to it */
+.dropdown .menu::before {
+  content: "";
+  position: absolute;
+  top: -0.6rem;
+  left: 0;
+  right: 0;
+  height: 0.6rem;
+}
+.dropdown:hover .menu,
+.dropdown:focus-within .menu {
+  display: block;
+}
+.dropdown .menu a {
+  display: block;
+  padding: 0.35rem 0.75rem;
+  border: none;
+}
+.dropdown .menu a:hover {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--dropdown-background));
+}
+.dropdown .menu a.active {
+  color: var(--theme-foreground-focus);
+  font-weight: 600;
+}
+
+/* flyout: a menu item that opens a submenu to its right (Cards > Teams) */
+.dropdown .flyout {
+  position: relative;
+}
+.dropdown .flyout > button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.35rem 0.75rem;
+  font: inherit;
+  color: var(--theme-foreground-muted);
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+}
+.dropdown .flyout > button.active {
+  color: var(--theme-foreground-focus);
+  font-weight: 600;
+}
+.dropdown .flyout:hover > button,
+.dropdown .flyout:focus-within > button {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--dropdown-background));
+}
+.dropdown .submenu {
+  display: none;
+  position: absolute;
+  top: calc(-0.35rem - 1px); /* first item lines up with the flyout's row */
+  left: 100%;
+  min-width: 13rem;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 0.35rem 0;
+  background: var(--dropdown-background);
+  border: solid 1px color-mix(in srgb, var(--accent) 35%, var(--dropdown-background));
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+}
+.dropdown .flyout:hover > .submenu,
+.dropdown .flyout:focus-within > .submenu {
+  display: block;
+}
+.dropdown .submenu a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.dropdown .submenu .disabled {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.75rem;
+  color: var(--theme-foreground-faint);
+  cursor: default;
+}
+.dropdown .submenu .disabled img {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+.dropdown .submenu img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+/* phones: no room to the right, so the submenu opens in place, indented */
+@media (max-width: 640px) {
+  .dropdown .submenu {
+    position: static;
+    max-height: none;
+    padding: 0 0 0.25rem 0.75rem;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+
+/* dark mode: all navigation text a step lighter than the theme's grey, so it
+   stands apart from greyed-out items (teams with no card yet). Hover and the
+   current page keep their accent colours. */
+@media (prefers-color-scheme: dark) {
+  .topnav {
+    --nav-text: color-mix(in srgb, var(--theme-foreground) 40%, #ffffff);
+  }
+  .topnav a,
+  .topnav a.brand,
+  .topnav-links a.active,
+  .dropdown > button,
+  .dropdown > button.active,
+  .dropdown .flyout > button {
+    color: var(--nav-text);
+  }
+  .topnav a:hover,
+  .dropdown > button:hover,
+  .dropdown:hover > button,
+  .dropdown:focus-within > button,
+  .dropdown .flyout:hover > button,
+  .dropdown .flyout:focus-within > button {
+    color: var(--accent);
+  }
+  .dropdown .menu a.active,
+  .dropdown .flyout > button.active {
+    color: var(--theme-foreground-focus);
+  }
+}
+
+/* --- filter bar ---------------------------------------------------------- */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  align-items: flex-start; /* line up with the From / To row, not the stack below it */
+  margin: 1rem 0 0.5rem;
+}
+.controls form {
+  --label-width: auto;
+  width: auto;
+  margin: 0;
+}
+.controls form label {
+  font-size: 12px;
+  color: var(--theme-foreground-muted);
+}
+.controls .control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.page-note {
+  font-size: 13px;
+  color: var(--theme-foreground-muted);
+  max-width: 960px;
+}
+
+/* --- stat table ---------------------------------------------------------- */
+.stat-table {
+  --rank-w: 2.6rem;
+  margin: 0.5rem 0 1rem;
+}
+.stat-table .panes {
+  display: flex;
+  overflow: hidden;
+  background: var(--panel-background);
+  border: solid 1px var(--panel-border); /* matches the phone filter box */
+  border-radius: 4px;
+  timeline-scope: --stat-rows;
+  --table-h: 78vh;
+}
+/* the scrolling part: every column but rank and name */
+.stat-table .scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  max-height: var(--table-h);
+  scroll-timeline: --stat-rows y;
+}
+/* rank + name columns, outside the scroll box; the rows follow its up-down scroll */
+.stat-table .frozen {
+  flex: none;
+  overflow: hidden;
+  max-height: var(--table-h); /* same as the scroll box, or rows show without their stats */
+  background: var(--panel-background);
+  border-right: solid 1px var(--theme-foreground-faintest);
+}
+.stat-table .frozen thead {
+  position: relative;
+  z-index: 1; /* rows slide under the header */
+}
+.stat-table .frozen tbody {
+  animation: stat-frozen-rows linear both;
+  animation-timeline: --stat-rows;
+}
+@keyframes stat-frozen-rows {
+  from { transform: translateY(0); }
+  to { transform: translateY(calc(-1 * var(--max-y, 0px))); }
+}
+@media (max-width: 640px) {
+  .stat-table .scroll {
+    max-height: none; /* phones: the page scrolls up-down, the table only sideways */
+  }
+  .stat-table .panes {
+    --table-h: none;
+  }
+}
+/* site-wide thin, rounded scrollbar that only darkens on hover (page, sidebar,
+   tables, everything). Chrome/Safari use the ::-webkit pseudo-elements;
+   Firefox falls back to the standard properties. */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--theme-foreground-faintest);
+  border: solid 2px transparent;
+  background-clip: padding-box;
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--theme-foreground-faint);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--theme-foreground-faintest) transparent;
+  }
+}
+.stat-table table {
+  width: max-content;
+  max-width: none;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.stat-table th,
+.stat-table td {
+  padding: 4px 8px;
+  white-space: nowrap;
+  border-bottom: solid 1px var(--theme-foreground-faintest);
+  --cell-bg: var(--panel-background);
+  background: var(--cell-bg);
+}
+.stat-table td {
+  color: var(--theme-foreground);
+}
+.stat-table .num {
+  text-align: right;
+}
+.stat-table thead th {
+  position: sticky;
+  z-index: 2;
+  font-weight: 600;
+  vertical-align: bottom;
+}
+.stat-table thead tr.groups th {
+  top: 0;
+  height: 22px;
+  box-sizing: border-box;
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--theme-foreground-muted);
+  text-align: center;
+  border-bottom: none;
+}
+.stat-table thead tr.groups th.group {
+  border-bottom: solid 1px var(--theme-foreground-fainter);
+}
+.stat-table thead tr.cols th {
+  top: var(--head-top, 0);
+  cursor: pointer;
+  user-select: none;
+  border-bottom: solid 1px var(--theme-foreground-fainter);
+}
+.stat-table thead tr.cols th:hover {
+  color: var(--theme-foreground-focus);
+}
+.stat-table thead tr.cols th.nosort {
+  cursor: default;
+}
+.stat-table thead tr.cols th.nosort:hover {
+  color: inherit;
+}
+.stat-table th .arrow {
+  display: inline-block;
+  width: 0.8em;
+  font-size: 10px;
+  color: var(--theme-foreground-focus);
+}
+.stat-table th.sorted,
+.stat-table td.sorted {
+  --cell-bg: color-mix(in srgb, var(--theme-foreground-focus) 9%, var(--panel-background));
+}
+.stat-table table.main {
+  min-width: 100%;
+}
+.stat-table .rank {
+  width: var(--rank-w);
+  min-width: var(--rank-w);
+  max-width: var(--rank-w);
+  box-sizing: border-box;
+  color: var(--theme-foreground-muted);
+}
+.stat-table tbody tr.hover td {
+  --cell-bg: color-mix(in srgb, var(--accent) 8%, var(--panel-background));
+}
+.stat-table tbody tr.hover td.sorted {
+  --cell-bg: color-mix(in srgb, var(--theme-foreground-focus) 15%, var(--panel-background));
+}
+.stat-table .empty {
+  padding: 1rem;
+  color: var(--theme-foreground-muted);
+}
+.stat-table .foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.4rem;
+  font-size: 12px;
+  color: var(--theme-foreground-muted);
+}
+.stat-table .foot button {
+  font: inherit;
+  cursor: pointer;
+}
+
+/* --- glossary ------------------------------------------------------------ */
+.glossary dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.2rem 1rem;
+  font-size: 13px;
+  max-width: 960px;
+}
+.glossary dt {
+  font-weight: 600;
+}
+.glossary dd {
+  margin: 0;
+  color: var(--theme-foreground-alt);
+}
+
+/* --- team logos in tables ------------------------------------------------- */
+.team-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.team-cell img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex: none;
+}
+.team-cell img + img {
+  margin-left: -0.15rem;
+}
+
+/* --- dropdowns ------------------------------------------------------------ */
+/* Filter-bar selects and the category picker share one look: thin border, small
+   radius, a small drawn down-arrow (currentColor, so it follows the theme) and a
+   purple border on hover / focus. The opened option list is drawn by the browser. */
+:root {
+  color-scheme: light dark;
+}
+.controls select,
+.cat-picker summary,
+.dd-button {
+  appearance: none;
+  -webkit-appearance: none;
+  font: 13px var(--sans-serif);
+  color: var(--theme-foreground);
+  background-color: var(--dropdown-background);
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 0.75rem) 55%, calc(100% - 0.45rem) 55%;
+  background-size: 0.3rem 0.3rem;
+  background-repeat: no-repeat;
+  border: solid 1px var(--theme-foreground-faint);
+  border-radius: 2px;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 1.5rem 0 0.4rem;
+  line-height: 22px;
+  cursor: pointer;
+}
+.cat-picker summary {
+  display: block;
+}
+.controls select:hover,
+.controls select:focus,
+.cat-picker summary:hover,
+.cat-picker details[open] summary,
+.dd-button:hover,
+.dd-button[aria-expanded="true"] {
+  border-color: var(--accent);
+  outline: none;
+}
+.controls select:focus-visible,
+.cat-picker summary:focus-visible,
+.dd-button:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.controls select option {
+  background: var(--dropdown-background);
+  color: var(--theme-foreground);
+}
+
+/* --- category picker (dropdown of checkboxes) ------------------------------ */
+.cat-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 25.5px;
+  font: 13px/1.2 var(--sans-serif);
+}
+.cat-picker > label {
+  font-size: 12px;
+  color: var(--theme-foreground-muted);
+}
+.cat-picker details {
+  position: relative;
+}
+.cat-picker summary {
+  list-style: none;
+  min-width: 6rem;
+  user-select: none;
+}
+.cat-picker summary::-webkit-details-marker {
+  display: none;
+}
+.cat-picker .cat-list label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.25rem 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cat-picker .cat-list label:hover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--dropdown-background));
+}
+
+/* GOLD cell for a team eliminated with no games left: "—*", the asterisk set
+   inline as a small superscript right after the dash. */
+.gold-none sup {
+  display: inline-block;
+  width: 0;            /* takes no space: the dash lines up with the other dashes */
+  overflow: visible;
+  font-size: 0.75em;
+  line-height: 0;
+  vertical-align: 0.3em;
+  padding-left: 0.05em;
+}
+
+/* --- single-choice dropdown (same look as the category picker) ------------- */
+.dd-input {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 25.5px;
+  font: 13px/1.2 var(--sans-serif);
+}
+.dd-input > label {
+  font-size: 12px;
+  color: var(--theme-foreground-muted);
+}
+.dd {
+  position: relative;
+}
+.dd-button {
+  min-width: 4.5rem;
+  text-align: left;
+  white-space: nowrap;
+}
+.dd-list,
+.cat-picker .cat-list {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: max(100%, 8rem);
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 0.3rem 0;
+  background: var(--dropdown-background);
+  border: solid 1px color-mix(in srgb, var(--accent) 35%, var(--dropdown-background));
+  border-top: solid 2px var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+}
+.dd-list[hidden] {
+  display: none;
+}
+.dd-option {
+  display: block;
+  width: 100%;
+  padding: 0.25rem 0.75rem;
+  border: none;
+  background: none;
+  font: 13px var(--sans-serif);
+  color: var(--theme-foreground);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dd-option:hover,
+.dd-option:focus {
+  outline: none;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--dropdown-background));
+}
+.dd-option.selected {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* --- toggle buttons (each on / off) ---------------------------------------- */
+.toggle-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 25.5px;
+  font: 13px/1.2 var(--sans-serif);
+}
+.toggle-group .toggle-label {
+  font-size: 12px;
+  color: var(--theme-foreground-muted);
+}
+.toggle-buttons {
+  display: inline-flex;
+}
+.toggle-buttons button {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 0.6rem;
+  font: 13px var(--sans-serif);
+  color: var(--theme-foreground-muted);
+  background: var(--dropdown-background);
+  border: solid 1px var(--theme-foreground-faint);
+  cursor: pointer;
+}
+.toggle-buttons button + button {
+  margin-left: -1px;
+}
+.toggle-buttons button:first-child {
+  border-radius: 2px 0 0 2px;
+}
+.toggle-buttons button:last-child {
+  border-radius: 0 2px 2px 0;
+}
+.toggle-buttons button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  position: relative;
+}
+.toggle-buttons button[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--dropdown-background));
+  border-color: var(--accent);
+  position: relative;
+}
+.toggle-buttons button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+  position: relative;
+  z-index: 1;
+}
+
+/* table headers in the condensed accent face */
+.stat-table thead th {
+  font-family: var(--condensed);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.stat-table thead tr.groups th {
+  font-family: var(--condensed);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+
+/* icons (team logos) in checkbox dropdowns */
+.cat-picker .cat-list label img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex: none;
+}
+
+.dd-option:disabled {
+  color: var(--theme-foreground-faint);
+  background: none;
+  cursor: default;
+}
+
+/* Two controls stacked, labels and boxes in aligned columns */
+.control-stack {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  align-items: center;
+  justify-items: start;
+  gap: 0.35rem 0.5rem;
+}
+.controls .control-stack > form {
+  display: contents !important; /* label and box become the grid's two columns
+                                   (beats Observable Inputs' own form styles) */
+}
+
+/* number / text boxes in the filter bar: same height and border as the dropdowns */
+.controls input[type="number"],
+.controls input[type="text"] {
+  box-sizing: border-box;
+  height: 24px;
+  width: 9rem;
+  padding: 0 0.4rem;
+  font: 13px var(--sans-serif);
+  color: var(--theme-foreground);
+  background: var(--dropdown-background);
+  border: solid 1px var(--theme-foreground-faint);
+  border-radius: 2px;
+}
+.controls input[type="number"] {
+  width: 5.5rem;
+}
+.controls input[type="number"]:hover,
+.controls input[type="text"]:hover,
+.controls input[type="number"]:focus,
+.controls input[type="text"]:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* Seasons menu: divider, "Date range" switch and the date boxes */
+.cat-list .cat-sep {
+  margin: 0.3rem 0.75rem;
+  border-top: solid 1px var(--theme-foreground-faintest);
+}
+.cat-list .date-fields {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 0.3rem 0.5rem;
+  align-items: center;
+  padding: 0.2rem 0.75rem 0.4rem;
+}
+.cat-list .date-fields[hidden],
+.cat-list [hidden] {
+  display: none;
+}
+.cat-list .date-fields label {
+  display: contents; /* "From" / "To" and the box become the grid's columns */
+  cursor: default;
+}
+.cat-list input[type="date"] {
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 0.3rem;
+  font: 13px var(--sans-serif);
+  color: var(--theme-foreground);
+  background: var(--dropdown-background);
+  border: solid 1px var(--theme-foreground-faint);
+  border-radius: 2px;
+}
+.cat-list input[type="date"]:hover,
+.cat-list input[type="date"]:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* --- phones: filters in a collapsible panel, team abbreviations ----------- */
+.filters > summary {
+  display: none; /* wide screens: the filter bar is always shown */
+}
+.team-abbr {
+  display: none;
+}
+@media (max-width: 640px) {
+  .filters {
+    margin: 1rem 0 0.5rem;
+    border: solid 1px var(--panel-border);
+    border-radius: 4px;
+    background: var(--panel-background);
+  }
+  .filters > summary {
+    display: list-item;
+    padding: 0.35rem 0.6rem;
+    font: 600 13px var(--poppins);
+    color: var(--theme-foreground);
+    cursor: pointer;
+  }
+  .filters[open] > summary {
+    border-bottom: solid 1px var(--theme-foreground-faintest);
+  }
+  .filters > .controls {
+    margin: 0;
+    padding: 0.6rem;
+  }
+  .team-full {
+    display: none;
+  }
+  .team-abbr {
+    display: inline;
+  }
+}
+
+/* --- player picker: search box + Clear above the checkbox list ------------ */
+.player-picker summary {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.player-picker .cat-list {
+  width: 16rem;
+  padding-top: 0;
+}
+.player-picker .pp-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.4rem 0.5rem;
+  background: var(--dropdown-background);
+  border-bottom: solid 1px var(--theme-foreground-faintest);
+}
+.player-picker input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 0 0.4rem;
+  font: 13px var(--sans-serif);
+  color: var(--theme-foreground);
+  background: var(--dropdown-background);
+  border: solid 1px var(--theme-foreground-faint);
+  border-radius: 2px;
+}
+.player-picker input[type="search"]:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.player-picker .pp-clear {
+  font: 12px var(--sans-serif);
+  color: var(--accent);
+  background: none;
+  border: none;
+  padding: 0 0.2rem;
+  cursor: pointer;
+}
+.player-picker .pp-clear[hidden],
+.player-picker .pp-empty[hidden] {
+  display: none;
+}
+.player-picker .pp-note {
+  margin-left: auto;
+  padding-left: 0.75rem;
+  font-size: 12px;
+  color: var(--theme-foreground-muted);
+}
+.player-picker .pp-empty {
+  padding: 0.4rem 0.75rem;
+  color: var(--theme-foreground-muted);
+}
+
+/* PWHL mark in the Team cell of a multi-team total ("Totals") */
+.team-cell .pwhl-mark {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: var(--pwhl-purple);
+}
+@media (prefers-color-scheme: dark) {
+  .team-cell .pwhl-mark {
+    fill: var(--accent);
+  }
+}
+
+/* small-sample warning above the player tables */
+.sample-warning {
+  max-width: none;
+  margin: 0.5rem 0 0.4rem;
+  padding: 0.35rem 0.6rem;
+  font-size: 13px;
+  color: var(--theme-foreground);
+  background: color-mix(in srgb, #e8a33c 14%, var(--theme-background));
+  border-left: solid 3px #e8a33c;
+  border-radius: 2px;
+}
+.sample-warning[hidden] {
+  display: none;
+}
+
+/* --- homepage: team logo grid ------------------------------------------- */
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 1rem;
+  max-width: 960px;
+  margin: 1.5rem auto 2rem;
+}
+.team-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1rem;
+  border: solid 1px color-mix(in srgb, var(--accent) 20%, var(--dropdown-background));
+  border-radius: 8px;
+  background: var(--dropdown-background);
+  transition: border-color 0.15s, transform 0.15s;
+}
+.team-tile img {
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+}
+.team-tile:hover,
+.team-tile:focus-visible {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+}
+/* no card yet (expansion teams): greyed out, no hover, not clickable (no href) */
+.team-tile.disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.team-tile.disabled img {
+  filter: grayscale(1);
+}
+.team-tile.disabled:hover {
+  border-color: color-mix(in srgb, var(--accent) 20%, var(--dropdown-background));
+  transform: none;
+}
+@media (max-width: 640px) {
+  .team-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 0.6rem; }
+  .team-tile img { width: 64px; height: 64px; }
+}
+
+/* --- team cards page ------------------------------------------------------ */
+.card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  max-width: 1000px;
+  margin-bottom: 1rem;
+}
+.card-title h1 {
+  margin: 0;
+}
+.card-title .dd-input {
+  margin-left: auto;
+}
+.team-card {
+  max-width: 1000px;
+}
+.card-panel-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 1rem;
+}
