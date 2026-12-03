@@ -312,7 +312,7 @@ export function dropdown(options, {label, value, format = String} = {}) {
   document.addEventListener("click", (e) => {
     if (!wrap.contains(e.target)) close();
   });
-  /** Grey out (and block) the options for which pred(option) is true. */
+  /** Gray out (and block) the options for which pred(option) is true. */
   form.disable = (pred) => items.forEach((b, i) => (b.disabled = i !== index && Boolean(pred(options[i]))));
   render();
   return form;

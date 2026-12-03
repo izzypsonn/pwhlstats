@@ -182,17 +182,3 @@ display(statTable(rows, columns, {sort: "p", freeze: ["season", "team"], filenam
 ```
 
 ${dataNote(meta)}
-
-<details class="glossary">
-<summary>Definitions and data notes</summary>
-
-- **Situations** are from the skater's team's side: _5v5_ and _even strength_ (5v5, 4v4, 3v3) need both goalies in; _power play_ / _penalty kill_ count skaters by manpower (penalties), with both goalies in.
-- **Shots** are shots on goal: the PWHL feed has no reliable missed shots.
-- **xG** is the site's expected-goals model (plain xG, not adjusted for shooter or goalie talent). Empty-net shots count as 1 xG.
-- **TOI** comes from shift data. A few games with broken shift files have no TOI; their stats still count in totals, and **per 60** rates use only games with shift data, so numerator and time cover the same games.
-- **IPP** divides points by on-ice goals for, from the league's on-ice lists for each goal (penalty-shot goals left out).
-- **Hits, blocks, faceoffs, penalties** are from the play-by-play as recorded by the league; recording can vary by arena.
-- **Seasons** combine a season's regular season and playoffs only when "Regular season + playoffs" is chosen. Preseason games are not included.
-- **Totals**: with "Combine teams" on, a player who played for more than one team in the selected games gets one row with their combined stats, marked Totals. Turn it off for a row per team.
-
-</details>

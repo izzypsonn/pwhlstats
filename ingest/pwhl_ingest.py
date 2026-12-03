@@ -201,18 +201,23 @@ def read_rosters(season):
 
 
 def update_rosters(scheds, payloads, end_dates, today, now, sleep):
-    """Fetch team rosters (player bio: shoots/catches, portrait URL) for every
-    team-season with stored games. Rosters of seasons that ended more than 7 days
-    ago are fetched once; active seasons are re-fetched every run (signings,
-    call-ups). A team's row keeps its old fetched_at when the payload is unchanged.
-    Failures keep the stored copy and are retried next run."""
+    """Fetch team rosters (player bio: shoots/catches, portrait URL; current teams for
+    the skater cards, stats/rosters.py) for every team-season with stored games, and
+    for an active season with scheduled games but none stored yet (an upcoming regular
+    season: off-season moves show before its first game; an empty roster there just
+    isn't published yet and is skipped quietly). Rosters of seasons that ended more
+    than 7 days ago are fetched once; active seasons are re-fetched every run
+    (signings, call-ups). A team's row keeps its old fetched_at when the payload is
+    unchanged. Failures keep the stored copy and are retried next run."""
     fetched = changed = 0
     for s, d in scheds.items():
-        if not stored_ids(payloads.get(s, pd.DataFrame(columns=PAYLOAD_COLS))):
-            continue
+        played = bool(stored_ids(payloads.get(s, pd.DataFrame(columns=PAYLOAD_COLS))))
         end = end_dates.get(s)
         active = end is None or pd.isna(end) or end.date() >= today - timedelta(days=7)
-        teams = sorted({int(t) for c in ("home_team", "visiting_team") for t in finals(d)[c].dropna()})
+        if not played and not active:
+            continue
+        games = finals(d) if played else d  # upcoming: every scheduled game's teams
+        teams = sorted({int(t) for c in ("home_team", "visiting_team") for t in games[c].dropna()})
         old = read_rosters(s)
         rows = {int(r.team_id): r._asdict() for r in old.itertuples(index=False)}
         for t in teams:
@@ -221,6 +226,10 @@ def update_rosters(scheds, payloads, end_dates, today, now, sleep):
             try:
                 text = json.dumps(fetch_roster(s, t))
                 if not roster_players(json.loads(text)):
+                    if not played:  # upcoming season: roster not published yet
+                        log.info("roster season %s team %s not published yet", s, t)
+                        time.sleep(sleep)
+                        continue
                     raise ValueError("no players in roster")
                 fetched += 1
                 if t not in rows or rows[t]["payload"] != text:

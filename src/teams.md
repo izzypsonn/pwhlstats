@@ -238,17 +238,3 @@ display(statTable(rows, columns.filter((c) => !c.group || (cats.includes(c.group
 ```
 
 ${dataNote(meta)}
-
-<details class="glossary">
-<summary>Definitions and data notes</summary>
-
-- **GOLD** (Gold Plan race) counts a team's points in the games after it was mathematically eliminated from the playoffs. Teams that were never eliminated, or were eliminated with no games left, show —. Sorting follows the league's ranking: Gold Plan points, then regulation wins after elimination, then overtime and shootout wins after elimination. Elimination is checked after every game against the full schedule (a team is out once it can't reach the top 4 on points even by winning every remaining game); a tie on points counts as still alive until the season ends, when tiebreakers (regulation wins, regulation + overtime wins, wins) settle it. Hover a value for the elimination date and the record after it (W-OTW-OTL-L). The column is hidden when no team in the table is in the race.
-- **PTS sorting** (one regular season) follows the standings: points, then the PWHL tie-breaks: points percentage, regulation wins, regulation + overtime wins, total wins, head-to-head points percentage, goal differential, then goals for. Each tie-break is applied only to the teams still tied after the ones before it. Head-to-head counts the games among the tied teams; when two teams have an uneven number of home games against each other, the first game in the city with the extra game is left out.
-- **Record, PP% and PK%** are for whole games and do not change with the situation filter; the Special teams columns are shown only with "All situations". Power-play opportunities are the opponent's penalties that gave a power play (2 or 5 minutes); power-play and shorthanded goals use the league's flags on each goal.
-- **Situations** are from the team's side: _5v5_ and _even strength_ (5v5, 4v4, 3v3) need both goalies in; _power play_ / _penalty kill_ count skaters by manpower, with both goalies in.
-- **Shots** are shots on goal (incl. goals). The PWHL feed has no reliable missed shots, so there is no Corsi or Fenwick. Shootouts are not included; penalty shots are.
-- **xG** is plain xG (not adjusted for shooter or goalie talent); empty-net shots count as 1 xG.
-- **Penalties** count every penalty called, including coincidental minors and misconducts. Penalties drawn are the opponent's penalties taken. With Percentages on, PEND% is drawn / (drawn + taken); with Plus-minus on, dPEN is drawn − taken (positive is good for both).
-- **Overtime** time stops at the winning goal.
-
-</details>

@@ -2,13 +2,13 @@ import * as d3 from "npm:d3";
 
 // Team card figure (data: stats/cards.py), drawn to look like the shotmap notebook's
 // matplotlib figure (title and credit line left to the page): white ice, hockey_rink NHLRink-style markings, the team logo
-// in the centre circle, filled contours at 25 levels with extended ends, and a
-// vertical colour bar per panel. Units in the SVGs are feet, centre ice at 0,0,
+// in the center circle, filled contours at 25 levels with extended ends, and a
+// vertical color bar per panel. Units in the SVGs are feet, center ice at 0,0,
 // +y up (SVG y = -y); the defensive zone (shots against) is the offensive-zone
 // grid turned 180 degrees, as the notebook's (-x, -y).
 
 const L = 100, W = 42.5, CORNER = 28;
-const RED = "#ff0000", BLUE = "#0000ff", BOARDS = "currentColor"; // boards: the page text colour
+const RED = "#ff0000", BLUE = "#0000ff", BOARDS = "currentColor"; // boards: the page text color
 const FONT = `"DejaVu Sans", "Bitstream Vera Sans", Verdana, Geneva, sans-serif`; // matplotlib's default
 // 24 levels = 23 bands, so the middle band (around 0) is the colormap's white
 // midpoint (the notebook had 25 levels, which put 0 on a band edge)
@@ -26,7 +26,7 @@ const CMAPS = {
 // font sizes: matplotlib points -> feet, measured off the notebook's figure
 const PT = 0.205;
 
-/** Level edges and band colours: band k (between level k and k + 1) and the two
+/** Level edges and band colors: band k (between level k and k + 1) and the two
  *  extensions (below the first level, above the last) take the map's ends. */
 function bands(scale, max) {
   const levels = d3.range(LEVELS).map((k) => -max + (2 * max * k) / (LEVELS - 1));
@@ -36,7 +36,7 @@ function bands(scale, max) {
 }
 
 /** The rink markings over the heatmap (NHLRink with the notebook's options: red
- *  line broken by the centre circle, no centre dot, referee circle, nets or
+ *  line broken by the center circle, no center dot, referee circle, nets or
  *  trapezoid, unfilled creases). */
 function markings(g, clipId) {
   const line = (x1, y1, x2, y2, stroke, w) => g.append("line").attr("x1", x1).attr("y1", y1).attr("x2", x2)
@@ -63,7 +63,7 @@ function markings(g, clipId) {
       g.append("circle").attr("cx", 20 * s).attr("cy", y).attr("r", 1).attr("fill", RED); // neutral-zone dot
     }
   }
-  // red line, broken by the centre circle
+  // red line, broken by the center circle
   const r = 15 + 1 / 12;
   g.append("rect").attr("x", -0.5).attr("y", -W).attr("width", 1).attr("height", W - r).attr("fill", RED)
     .attr("clip-path", `url(#${clipId})`);
@@ -72,7 +72,7 @@ function markings(g, clipId) {
   g.append("circle").attr("r", 15).attr("fill", "none").attr("stroke", BLUE).attr("stroke-width", thin);
 }
 
-/** One panel: rink + heatmap + stats in the neutral zone + colour bar on the right. */
+/** One panel: rink + heatmap + stats in the neutral zone + color bar on the right. */
 function panel({grid, left, right, scale, max, store, logo, title, leftText, rightText, note, barLabel, tickDigits}) {
   const id = `rink-${Math.random().toString(36).slice(2, 9)}`;
   const {levels, below, above, colors} = bands(scale, max);
@@ -107,13 +107,19 @@ function panel({grid, left, right, scale, max, store, logo, title, leftText, rig
       });
   }
   markings(svg.append("g"), id);
-  // logo in the centre circle (CircularImage, radius 14)
+  // logo in the center circle (CircularImage, radius 14)
   const lc = `${id}-logo`;
   svg.append("clipPath").attr("id", lc).append("circle").attr("r", 14);
   svg.append("image").attr("href", logo).attr("x", -10).attr("y", -9).attr("width", 20).attr("height", 18)
     .attr("clip-path", `url(#${lc})`);
   svg.append("rect").attr("x", -L).attr("y", -W).attr("width", 2 * L).attr("height", 2 * W).attr("rx", CORNER)
     .attr("fill", "none").attr("stroke", BOARDS).attr("stroke-width", 1);
+
+  // direction label at the top of the neutral zone, centered over the stats below
+  for (const [x, s] of [[-12.5, "← defense"], [12.5, "offense →"]]) {
+    svg.append("text").attr("x", x).attr("y", -37).attr("text-anchor", "middle").attr("dominant-baseline", "middle")
+      .attr("font-size", 10 * PT).attr("fill", "#000000").text(s);
+  }
 
   // stats in the neutral zone, as the notebook's text at (+-12.5, -34)
   for (const [x, lines] of [[-12.5, leftText], [12.5, rightText]]) {
@@ -126,7 +132,7 @@ function panel({grid, left, right, scale, max, store, logo, title, leftText, rig
     note.forEach((s, i) => t.append("tspan").attr("x", -12.5).attr("dy", i === 0 ? 0 : "1.2em").text(s));
   }
 
-  // colour bar: 24 bands with triangle ends, 9 ticks
+  // color bar: 24 bands with triangle ends, 9 ticks
   const bx = 113, bw = 4.5, top = -W + 5, h = 2 * W - 10, tri = 5;
   const by = (v) => top + h * (1 - (v + max) / (2 * max));
   const bar = svg.append("g");
@@ -151,7 +157,7 @@ function panel({grid, left, right, scale, max, store, logo, title, leftText, rig
 }
 
 /** The card's three panels (the page carries the title). Text off the ice is in
- *  the page's text colour; the stats on the (white) ice stay black. */
+ *  the page's text color; the stats on the (white) ice stay black. */
 export function teamCard({data, card, logo}) {
   const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ({1: "st", 2: "nd", 3: "rd"}[n % 10] ?? "th"));
   const div = document.createElement("div");

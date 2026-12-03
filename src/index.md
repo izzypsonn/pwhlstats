@@ -16,7 +16,7 @@ const cardIndex = FileAttachment("data/cards/index.json").json();
 ```
 
 ```js
-// team logos, each linking to its card; teams with no card yet are greyed out
+// team logos, each linking to its card; teams with no card yet are grayed out
 display(teamGrid(teams, new Set(cardIndex.cards.map((d) => d.team_id))));
 ```
 
@@ -36,6 +36,7 @@ const last = d3.max(played, (d) => d.date_played);
 - [On-Ice](./on-ice): on-ice stats by situation, totals or per 60.
 - [Goalies](./goalies): saves, xG against and goals saved above expected by situation.
 - [Net Impact](./net-impact): skater talent ratings per season, built from RAPM, finishing and penalties.
+- [Skater cards](./skater-cards): search for a skater to see their Net Impact card.
 
 Data notes: shift data has known gaps (some shifts have no end time, and a few games have broken shift
 files). Games flagged as unusable are left out of shift-based stats.

@@ -2,7 +2,7 @@ import {logoUrlLarge} from "./stats.js";
 
 /** Grid of team logos, alphabetical, each linking to that team's card
  *  (team-cards?team=<abbr>). Teams not in `withCards` (a Set of team_id; no card
- *  yet, e.g. expansion teams before their first regular season) are greyed out and
+ *  yet, e.g. expansion teams before their first regular season) are grayed out and
  *  not clickable. Styled by .team-grid / .team-tile in style.css. */
 export function teamGrid(teams, withCards) {
   const grid = document.createElement("div");

@@ -5,7 +5,7 @@ now built from this repo's data for every team and season.
 
 A card exists for a team and regular season once the team has played MIN_GP games
 in it (card_seasons). Teams with no card (expansion teams before their first
-regular season) are greyed out on the site.
+regular season) are grayed out on the site.
 
 Three panels, each a rink: the team's defensive zone on the left (shots against,
 turned 180 degrees so they come from the right), its offensive zone on the right.
@@ -13,7 +13,7 @@ turned 180 degrees so they come from the right), its offensive zone on the right
   PK / PP    the same on the power play (right) and penalty kill (left)
   finishing  per bin, (goals - xG) / shots (empty bins 0), smoothed: the team's 5v5
              shots (right) and the 5v5 shots it faced, every goalie (left)
-Bins, smoothing and colour-scale limits are the notebook's.
+Bins, smoothing and color-scale limits are the notebook's.
 
 Situations, time on ice and shots come from stats/tables.py (setup), so the
 numbers match the Teams page: 5v5 = 5 skaters each with both goalies in, PP / PK =
@@ -25,7 +25,7 @@ League average for a team in a situation: all teams' xG over all teams' time, so
 is the average team's rate. For the PK that is all PP shots over all PK time.
 
 Coordinates (xg/features.py): feed units 600 x 300 for a 200 x 85 ft rink. Each
-shot is put in feet from centre ice, attacking +x, with +y the shooter's left
+shot is put in feet from center ice, attacking +x, with +y the shooter's left
 (rotating the defending-far shots 180 degrees keeps left as left). Maps are binned
 over the zone from the blue line to just past the goal line (XB, YB) and smoothed
 with a Gaussian of SIGMA bins.
@@ -51,10 +51,10 @@ from stats import tables as T  # noqa: E402  (also puts xg/ on sys.path)
 import features as F  # noqa: E402
 
 MIN_GP = 10           # regular-season games before a team gets a card for that season
-XB = np.linspace(25, 91, 33)       # bin edges (feet from centre ice), as the notebook
+XB = np.linspace(25, 91, 33)       # bin edges (feet from center ice), as the notebook
 YB = np.linspace(-43.5, 44.5, 44)
 SIGMA = 3                          # Gaussian smoothing, in bins
-SCALES = {"ev": 0.0024, "st": 0.016, "fin": 0.06}  # colour-scale limits (notebook)
+SCALES = {"ev": 0.0024, "st": 0.016, "fin": 0.06}  # color-scale limits (notebook)
 STORE = {"ev": 1e6, "st": 1e5, "fin": 1e4}         # maps are stored as integers: value x this
 
 
@@ -62,7 +62,7 @@ STORE = {"ev": 1e6, "st": 1e5, "fin": 1e4}         # maps are stored as integers
 def card_seasons(con=None):
     """(season_id, season_year, team_id, gp) for every team and regular season with
     at least MIN_GP final games with play-by-play. Fast (clean Parquet only), so
-    observablehq.config.js can use it to grey out teams in the header menu."""
+    observablehq.config.js can use it to gray out teams in the header menu."""
     con = con or duckdb.connect()
     years = pd.DataFrame({"season_id": list(F.season_years()), "season_year": list(F.season_years().values())})
     con.register("years_df", years)
@@ -105,7 +105,7 @@ def load(con):
     """).df()
     raw = F.load_raw(duckdb.connect())[["game_id", "event_idx", "x", "y", "att_far"]]
     shots = shots.merge(raw, on=["game_id", "event_idx"], how="left", validate="one_to_one")
-    # feet from centre ice, attacking +x, +y = the shooter's left (features.lateral_ft)
+    # feet from center ice, attacking +x, +y = the shooter's left (features.lateral_ft)
     sign = np.where(shots["att_far"].fillna(True), 1.0, -1.0)
     shots["fx"] = (shots["x"] - 300) / F.X_PER_FT * sign
     shots["fy"] = F.lateral_ft(shots["y"], shots["att_far"].fillna(True))

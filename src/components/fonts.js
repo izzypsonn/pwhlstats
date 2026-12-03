@@ -1,6 +1,6 @@
 // Self-hosted fonts: Poppins (the league's typeface) and Barlow Condensed (a free
 // stand-in for its accent face), from @fontsource 5.3.0, Latin + Latin Extended,
-// SIL Open Font License 1.1 (licences in src/fonts). Registered with the FontFace
+// SIL Open Font License 1.1 (licenses in src/fonts). Registered with the FontFace
 // API because Framework's stylesheet bundler can't package font files; going
 // through FileAttachment makes Framework copy the files into the build. Each face
 // has its unicode-range, so the browser downloads a file only when it's needed.

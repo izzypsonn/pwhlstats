@@ -45,7 +45,8 @@ const sections = [
   {name: "Cards", pages: [
     {name: "Teams", path: "/team-cards", flyout: teams.map((t) => ({
       name: t.name, href: t.card ? `/team-cards?team=${t.abbr}` : null, icon: logo(t.id)
-    }))}
+    }))},
+    {name: "Skaters", path: "/skater-cards"} // no flyout: the page has a player search
   ]},
   {name: "Stats", pages: [
     {name: "Teams", path: "/teams"},

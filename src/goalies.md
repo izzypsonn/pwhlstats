@@ -144,15 +144,3 @@ display(statTable(rows, columns, {sort: "gsax", freeze: ["season", "team"], file
 ```
 
 ${dataNote(meta)}
-
-<details class="glossary">
-<summary>Definitions and data notes</summary>
-
-- **Situations** are from the goalie's team's side (_penalty kill_ = the goalie's team is shorthanded). Games, wins, losses and shutouts are for whole games and do not change with the situation.
-- **Shots against** are shots on goal with the goalie in net; empty-net shots are left out, penalty shots are included. Shootouts are not included.
-- **MIN** is time in net, from the league's goalie-change events (with pulls the events missed added from shifts and goals), not from goalie shift data.
-- **Decisions**: the win or loss goes to the goalie in net when the game-winning goal was scored (in a shootout, the goalies in net at the end). A shutout needs the goalie to have played the whole game.
-- **xG** is plain xG, not adjusted for shooter talent. **GSAx** and **dSv%** compare goals against with the xG of the shots faced; shots on goal only, as the feed has no missed shots.
-- **Totals**: with "Combine teams" on, a player who played for more than one team in the selected games gets one row with their combined stats, marked Totals. Turn it off for a row per team.
-
-</details>

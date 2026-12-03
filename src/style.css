@@ -3,7 +3,7 @@
 @import url("observablehq:theme-near-midnight.css") (prefers-color-scheme: dark);
 
 /* Background with a faint PWHL-purple tint. The themes derive every other
-   background / border shade from these base colours, so they follow along. */
+   background / border shade from these base colors, so they follow along. */
 :root {
   --pwhl-purple: #350282; /* league primary (thepwhl.com design tokens: primary1-pr7) */
 }
@@ -27,8 +27,8 @@
 }
 
 /* Accent: PWHL purple, lightened in dark mode to stay visible. It replaces the
-   theme's blue focus colour (sorted column, sort arrows, active nav underline)
-   and colours checkboxes, hovers and the header dropdowns. */
+   theme's blue focus color (sorted column, sort arrows, active nav underline)
+   and colors checkboxes, hovers and the header dropdowns. */
 :root {
   --accent: color-mix(in srgb, var(--pwhl-purple) 75%, #ffffff);
   --theme-foreground-focus: var(--accent);
@@ -241,9 +241,9 @@ h1 {
   }
 }
 
-/* dark mode: all navigation text a step lighter than the theme's grey, so it
-   stands apart from greyed-out items (teams with no card yet). Hover and the
-   current page keep their accent colours. */
+/* dark mode: all navigation text a step lighter than the theme's gray, so it
+   stands apart from grayed-out items (teams with no card yet). Hover and the
+   current page keep their accent colors. */
 @media (prefers-color-scheme: dark) {
   .topnav {
     --nav-text: color-mix(in srgb, var(--theme-foreground) 40%, #ffffff);
@@ -473,22 +473,6 @@ h1 {
 .stat-table .foot button {
   font: inherit;
   cursor: pointer;
-}
-
-/* --- glossary ------------------------------------------------------------ */
-.glossary dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.2rem 1rem;
-  font-size: 13px;
-  max-width: 960px;
-}
-.glossary dt {
-  font-weight: 600;
-}
-.glossary dd {
-  margin: 0;
-  color: var(--theme-foreground-alt);
 }
 
 /* --- team logos in tables ------------------------------------------------- */
@@ -972,7 +956,7 @@ h1 {
   border-color: var(--accent);
   transform: translateY(-2px);
 }
-/* no card yet (expansion teams): greyed out, no hover, not clickable (no href) */
+/* no card yet (expansion teams): grayed out, no hover, not clickable (no href) */
 .team-tile.disabled {
   cursor: default;
   opacity: 0.45;
@@ -1012,4 +996,158 @@ h1 {
   width: 100%;
   height: auto;
   margin-bottom: 1rem;
+}
+
+/* --- skater cards (src/components/skaterCard.js) -------------------------- */
+/* player search (src/components/playerSearch.js): its list looks like the dropdowns' */
+.player-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: 13px/1.2 var(--sans-serif);
+}
+.player-search > label {
+  font-size: 12px;
+  color: var(--theme-foreground-muted);
+}
+.ps-wrap {
+  position: relative;
+}
+.player-search .ps-wrap input[type="text"] { /* beats Framework's form input sizing */
+  width: 280px;
+  max-width: 70vw;
+  font: 13px var(--sans-serif);
+  color: var(--theme-foreground);
+  background: var(--dropdown-background);
+  border: solid 1px var(--theme-foreground-faint);
+  border-radius: 4px;
+  padding: 4px 8px;
+}
+.ps-wrap input:hover,
+.ps-wrap input:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.ps-wrap input:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.ps-menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 100%;
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.3rem 0;
+  list-style: none;
+  background: var(--dropdown-background);
+  border: solid 1px color-mix(in srgb, var(--accent) 35%, var(--dropdown-background));
+  border-top: solid 2px var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
+}
+.ps-menu[hidden] {
+  display: none;
+}
+.ps-menu li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.25rem 0.75rem;
+  font: 13px var(--sans-serif);
+  color: var(--theme-foreground);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ps-menu li.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--dropdown-background));
+}
+.ps-menu .ps-note {
+  color: var(--theme-foreground-muted);
+}
+.ps-menu li.ps-empty {
+  color: var(--theme-foreground-muted);
+  cursor: default;
+}
+/* a warning-style note above a card: as wide as the card (640px + padding + border) */
+.sample-warning.card-warning {
+  box-sizing: border-box;
+  max-width: calc(640px + 2.5rem + 2px);
+}
+.skater-card {
+  max-width: 640px;
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  background: var(--panel-background);
+  border: solid 1px var(--panel-border);
+  border-radius: 8px;
+}
+.skater-card h2 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--theme-foreground-muted);
+  margin: 1.25rem 0 0.25rem;
+}
+.skater-card-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.skater-portrait {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 50%;
+  background: var(--theme-foreground-faintest);
+}
+.skater-id {
+  flex: 1;
+  min-width: 0;
+}
+.skater-id h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  line-height: 1.15;
+}
+.skater-meta {
+  color: var(--theme-foreground-muted);
+  font-size: 14px;
+}
+.skater-photo { /* portrait with the team logo on its bottom-right */
+  position: relative;
+  flex: none;
+}
+.skater-logo {
+  position: absolute;
+  right: -10px;
+  bottom: -5px;
+  width: 45px;
+  height: 45px;
+  object-fit: contain;
+}
+.skater-ni { /* top-right corner of the card */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+}
+.skater-ni-label,
+.skater-ni-toi {
+  font-size: 13px;
+  color: var(--theme-foreground-muted);
+}
+.skater-ni-value {
+  font-family: var(--condensed);
+  font-size: 3rem;
+  font-weight: 600;
+  line-height: 1;
+}
+@media (max-width: 480px) {
+  .skater-portrait { width: 64px; height: 64px; }
+  .skater-ni-value { font-size: 2.25rem; }
+  .skater-logo { width: 28px; height: 28px; right: -6px; bottom: -4px; }
+  .skater-id h1 { font-size: 1.25rem; }
 }
