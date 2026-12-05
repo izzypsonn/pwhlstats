@@ -20,6 +20,8 @@ const games = FileAttachment("data/stats/games.csv").csv({typed: true});
 const playerGames = FileAttachment("data/stats/skater_games.csv").csv({typed: true});
 const stats = FileAttachment("data/stats/skater_stats.csv").csv({typed: true});
 const meta = FileAttachment("data/stats/meta.json").json();
+// the league's rookies by season year (stats/tables.py rookie_table), for the Rookies filter
+const rookies = FileAttachment("data/stats/rookies.csv").csv({typed: true});
 ```
 
 ```js
@@ -61,6 +63,9 @@ const combineIn = onOffSwitch({label: "Combine seasons", value: true});
 const combine = Generators.input(combineIn);
 const combineTeamsIn = onOffSwitch({label: "Combine teams", value: true});
 const combineTeams = Generators.input(combineTeamsIn);
+// Rookies: only games from a player's rookie season (that year's regular season and playoffs)
+const rookieIn = onOffSwitch({label: "Rookies", value: false});
+const rookieOnly = Generators.input(rookieIn);
 // every skater (players who have a skater game)
 const skaterIds = new Set(playerGames.map((d) => d.player_id));
 const playerIn = playerPicker(players.filter((d) => skaterIds.has(d.player_id)).map((d) => ({id: d.player_id, name: d.name})));
@@ -75,7 +80,7 @@ const picked = Generators.input(playerIn);
   <div class="control-stack">${seasonIn.type} ${sitIn}</div>
   <div class="control-stack">${playerIn} ${posIn}</div>
   <div class="control-stack">${shareIn} ${modeIn}</div>
-  <div class="control-stack">${minToiIn}</div>
+  <div class="control-stack">${rookieIn} ${minToiIn}</div>
 </div>
 </details>
 
@@ -94,10 +99,12 @@ const tm = (d) => d.team_id ?? teamOf.get(`${d.player_id}|${d.game_id}`);
 const key = (d) => `${d.player_id}|${split ? G.get(d.game_id).year : ""}|${byTeam ? tm(d) : ""}`;
 const pickedTeams = new Set(teams.filter((d) => teamPick.includes(d.name)).map((d) => d.team_id));
 const onTeam = (teamId) => pickedTeams.has(teamId);
+const rookieSet = new Set(rookies.map((d) => `${d.player_id}|${d.season_year}`));
+const rookieGame = (d) => !rookieOnly || rookieSet.has(`${d.player_id}|${G.get(d.game_id).year}`);
 
-const gRows = playerGames.filter((d) => G.has(d.game_id) && onTeam(d.team_id));
+const gRows = playerGames.filter((d) => G.has(d.game_id) && onTeam(d.team_id) && rookieGame(d));
 const sRows = stats.filter((d) => G.has(d.game_id) && (!sits || sits.includes(d.sit))
-                                  && onTeam(teamOf.get(`${d.player_id}|${d.game_id}`)));
+                                  && onTeam(teamOf.get(`${d.player_id}|${d.game_id}`)) && rookieGame(d));
 const tot = sumBy(sRows, key, FIELDS);                                          // all games
 const rt = sumBy(sRows.filter((d) => G.get(d.game_id).shift_ok === 1), key, FIELDS); // games with shift data
 const rates = mode !== "Totals", perGp = mode === "/GP";

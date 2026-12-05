@@ -1,9 +1,11 @@
 """Data checks on the site's stat tables (stats/tables.py): the team, skater and
 goalie tables must agree with each other and with the source data."""
+from collections import Counter, defaultdict
 import sys
 from pathlib import Path
 
 import duckdb
+import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,6 +95,32 @@ def test_elimination_rule():
     assert T._eliminated(5, pts, [(1, 2), (1, 2), (3, 4)], spots=2) is False
 
 
+def test_elimination_in_conference():
+    """From 2026-27 elimination is within a conference: games against teams in the other
+    conference go to the outsider when that suits the team checked."""
+    from stats import tables as T
+    conf = {1, 2, 3, 4, 5}  # team 9 is in the other conference
+    games = [(5, 9), (1, 9), (4, 9), (1, 2)]
+    assert T._race_games(5, conf, games) == [(5, 9), (1, 2)]
+    pts = {1: 30, 2: 30, 3: 30, 4: 28, 5: 26}
+    # 5 beats 9 (29) and 4 loses to 9 (stays 28): 5 finishes 4th, alive
+    assert T._eliminated(5, pts, T._race_games(5, conf, games)) is False
+    assert T._eliminated(5, pts, T._race_games(5, conf, [(4, 9)])) is True  # best 26 < 28
+
+
+def test_conferences():
+    """2026-27 has two six-team conferences; earlier seasons are one league."""
+    from stats import tables as T
+    conf = T._conferences()
+    by_season = defaultdict(Counter)
+    for (sid, _), c in conf.items():
+        by_season[sid][c] += 1
+    if 11 not in by_season:
+        pytest.skip("no 2026-27 schedule in the data")
+    assert sorted(by_season[11].values()) == [6, 6] and "PWHL" not in by_season[11]
+    assert all(set(v) == {"PWHL"} for s, v in by_season.items() if s < 11)
+
+
 def test_gold_race(built):
     t, _ = built
     gold = t["team_gold"]
@@ -141,3 +169,59 @@ def test_per_game_tables(built):
     for stats, pg in (("skater_stats", "skater_games"), ("goalie_stats", "goalie_games")):
         keys = set(zip(t[pg]["player_id"], t[pg]["game_id"]))
         assert set(zip(t[stats]["player_id"], t[stats]["game_id"])) <= keys, stats
+
+
+def test_leaders(built):
+    """Homepage leaders: the current regular season (the latest on the schedule, maybe
+    with no games yet: then no rows). The math, on the latest regular season with games:
+    top values match the stat tables, ranks share ties, rookies are the league's."""
+    from stats import tables as T
+    t, _ = built
+    games, seasons = t["games"], t["seasons"]
+    assert set(t["leaders"]["season_id"]) <= {T.current_regular_season(duckdb.connect())}
+    reg = seasons.loc[seasons["season_type"] == "regular", "season_id"]
+    sid = games.loc[games["season_id"].isin(reg), "season_id"].max()
+    lead = T.leaders(games, seasons, t["skater_games"], t["skater_stats"], t["goalie_games"], t["goalie_stats"], sid)
+    assert set(lead["season_id"]) == {sid}
+    assert set(lead["stat"]) == {"points", "goals", "rookie_points", "gsax"}
+    ids = set(games.loc[games["season_id"] == sid, "game_id"])
+    sk = t["skater_stats"][t["skater_stats"]["game_id"].isin(ids)]
+    pts = (sk["g"] + sk["a1"] + sk["a2"]).groupby(sk["player_id"]).sum()
+    assert lead.loc[lead["stat"] == "points", "value"].max() == pts.max()
+    assert lead.loc[lead["stat"] == "goals", "value"].max() == sk.groupby("player_id")["g"].sum().max()
+    for _, d in lead.groupby("stat"):
+        assert d["value"].is_monotonic_decreasing and d["rank"].is_monotonic_increasing
+        assert (d.groupby("value")["rank"].nunique() == 1).all()  # ties share a rank
+    assert set(lead.loc[lead["stat"] == "rookie_points", "player_id"]) <= T.league_rookies(sid)
+
+
+def test_league_rookies():
+    """The league's rookie flag: 2025-26's top rookie scorers (thepwhl.com rookie stats,
+    Dec 2026), and a season whose own rosters flag no one falls back to its preseason."""
+    from stats import tables as T
+    rk = T.league_rookies(8)
+    if not rk:
+        pytest.skip("no 2025-26 rosters in the data")
+    names = pd.read_parquet(Path(__file__).resolve().parents[1] / "data" / "clean" / "players.parquet")
+    names = names.assign(name=names["first_name"].str.strip() + " " + names["last_name"].str.strip())
+    ids = names.set_index("name")["player_id"]
+    for n in ("Casey O'Brien", "Haley Winn", "Nicole Gosling", "Kendall Cooper", "Abby Newhook"):
+        assert ids[n] in rk, n
+    for n in ("Kelly Pannek", "Taylor Fox"):
+        assert ids[n] not in rk, n
+    if not T._roster_rookies(11) and T._roster_rookies(10):
+        assert T.league_rookies(11) == T._roster_rookies(10)
+
+
+def test_rookie_table(built):
+    """Rookies filter data: one row per league rookie and season year; each regular
+    season's rookies are the league's (league_rookies)."""
+    from stats import tables as T
+    t, _ = built
+    r = t["rookies"]
+    assert list(r.columns) == ["season_year", "player_id"] and not r.duplicated().any()
+    seasons = t["seasons"]
+    sid = seasons.loc[(seasons["season_year"] == 2026) & (seasons["season_type"] == "regular"), "season_id"]
+    if sid.empty:
+        pytest.skip("no 2025-26 regular season in the data")
+    assert set(r.loc[r["season_year"] == 2026, "player_id"]) == T.league_rookies(int(sid.iloc[0]))

@@ -59,9 +59,10 @@ Teams
   pen / pend   penalties taken / drawn (= the opponent's penalties taken), all
                penalty events incl. coincidental minors and misconducts.
   gold race    Gold Plan: once a team is mathematically eliminated from the
-               playoffs (top PLAYOFF_SPOTS on points; during the season a tie on
-               points counts as alive; once the schedule is complete, teams below
-               the line on regulation wins, ROW, wins join with 0 points),
+               playoffs (top PLAYOFF_SPOTS on points, in its conference from 2026-27,
+               when the league split into conferences, league-wide before; during the
+               season a tie on points counts as alive; once the schedule is complete,
+               teams below the line on regulation wins, ROW, wins join with 0 points),
                gold_pts = its points in later games, gold_gp / gold_w / gold_otw /
                gold_otl / gold_l the record of those games (blank if not in the race).
                gold = 1 for teams in the race; gold_pts is blank for the others.
@@ -85,6 +86,7 @@ for sub in ("xg", "ingest", "rapm"):
 import features as F  # noqa: E402  (season_years, _src)
 import stints as S  # noqa: E402
 from strength import period_len  # noqa: E402
+from pwhl_ingest import roster_players  # noqa: E402
 
 SEASON_TYPES = ("regular", "playoffs")
 SHOT_XG = (ROOT / "data" / "xg" / "shot_xg.parquet").as_posix()
@@ -437,7 +439,7 @@ def game_results(con):
     """).df()
 
 
-PLAYOFF_SPOTS = 4  # playoff teams per regular season (every PWHL season so far)
+PLAYOFF_SPOTS = 4  # playoff teams per conference (2026-27 on), per league before that
 
 
 def _max_flow(cap, s, t):
@@ -502,6 +504,28 @@ def _eliminated(i, pts, remaining, spots=PLAYOFF_SPOTS):
     return True
 
 
+def _conferences():
+    """(season_id, team_id) -> conference from the raw schedule (division_long:
+    "Eastern Conference" etc. from 2026-27, "PWHL" before)."""
+    path = (ROOT / "data" / "raw" / "schedule" / "season=*.parquet").as_posix()
+    rows = duckdb.sql(f"""
+        SELECT DISTINCT CAST(season_id AS BIGINT), CAST(team AS BIGINT), conf FROM (
+            SELECT season_id, home_team AS team, home_team_division_long AS conf FROM read_parquet('{path}', union_by_name = true)
+            UNION ALL
+            SELECT season_id, visiting_team, visiting_team_division_long FROM read_parquet('{path}', union_by_name = true))
+        WHERE conf IS NOT NULL
+    """).fetchall()
+    return {(s, t): c for s, t, c in rows}
+
+
+def _race_games(i, mates, remaining):
+    """Remaining games that matter for team i's playoff race within `mates` (its
+    conference, or the league): all of i's own games (its best case wins them all), and
+    games between two other teams in the race. A race team's game against a team
+    outside it can go to the outsider, as suits i best, so it is left out."""
+    return [g for g in remaining if i in g or (g[0] in mates and g[1] in mates)]
+
+
 def gold_race(con, res):
     """Gold Plan race per team and regular season: gold = 1 once the team is
     mathematically eliminated from the playoffs (checked after every game, in game
@@ -509,7 +533,11 @@ def gold_race(con, res):
     after that, with the record of those games (gold_w regulation wins, gold_otw
     OT / shootout wins, gold_otl OT / shootout losses, gold_l regulation losses;
     gold_gp games), elim_date = date of the game after which it was eliminated.
-    The league ranks the race by gold_pts, then gold_w, then gold_otw."""
+    The league ranks the race by gold_pts, then gold_w, then gold_otw.
+    Seasons with conferences (the raw schedule's division_long, "PWHL" for every team
+    before 2026-27) decide elimination within each conference; the race itself stays
+    league-wide."""
+    conf = _conferences()
     sched = con.sql(f"""
         SELECT g.game_id, g.season_id, g.game_datetime, g.date_played,
                g.home_team_id, g.visiting_team_id AS visitor_team_id
@@ -529,6 +557,11 @@ def gold_race(con, res):
         if not sg["game_id"].isin(played).any():
             continue
         teams_ = set(sg["home_team_id"]) | set(sg["visitor_team_id"])
+        # playoff race groups: one per conference, or the whole league
+        group = {t: conf.get((sid, t), "PWHL") for t in teams_}
+        if len(set(group.values()) - {"PWHL"}) < 2:
+            group = dict.fromkeys(teams_, "PWHL")
+        mates = {t: {u for u in teams_ if group[u] == group[t]} for t in teams_}
         p, gold, elim = dict.fromkeys(teams_, 0), dict.fromkeys(teams_, 0), {}
         rec = {t: Counter() for t in teams_}
         remaining = [(r.home_team_id, r.visitor_team_id) for r in sg.itertuples()]
@@ -543,13 +576,16 @@ def gold_race(con, res):
                     gold[t] += v
                     rec[t][kind[(r.game_id, t)]] += 1
             for t in teams_:
-                if t not in elim and _eliminated(t, p, remaining):
+                if t not in elim and _eliminated(t, {u: p[u] for u in mates[t]},
+                                                 _race_games(t, mates[t], remaining)):
                     elim[t] = r.date_played
             last = r.date_played
         if not remaining:  # season over: teams below the playoff line on tiebreakers
-            order = sorted(teams_, key=lambda t: (p[t], *tb.loc[(sid, t)]), reverse=True)
-            for t in order[PLAYOFF_SPOTS:]:
-                elim.setdefault(t, last)
+            for g_ in set(group.values()):
+                order = sorted((t for t in teams_ if group[t] == g_),
+                               key=lambda t: (p[t], *tb.loc[(sid, t)]), reverse=True)
+                for t in order[PLAYOFF_SPOTS:]:
+                    elim.setdefault(t, last)
         for t in teams_:
             row = {"team_id": t, "season_id": sid, "gold": int(t in elim), "elim_date": elim.get(t)}
             if t in elim:
@@ -672,7 +708,125 @@ def build(stints=None):
     return {"seasons": seasons, "games": games, "teams": team_info, "players": players,
             "skater_games": sk_games, "skater_stats": sk,
             "goalie_games": gg, "goalie_stats": gstat,
-            "team_games": tgames, "team_stats": tstat, "team_gold": tgold}, meta
+            "team_games": tgames, "team_stats": tstat, "team_gold": tgold,
+            "rookies": rookie_table(con),
+            "leaders": leaders(games, seasons, sk_games, sk, gg, gstat, current_regular_season(con)).merge(
+                con.sql(f"SELECT player_id, trim(first_name) || ' ' || trim(last_name) AS name, image_url "
+                        f"FROM {F._src('players')}").df(), on="player_id", how="left")}, meta
+
+
+LEADER_N = 10  # rows kept per stat (the homepage shows the top 5)
+
+
+def _leaders_before_games(sid):
+    """Leader rows for a regular season with no games yet: every stat at 0, so every
+    player ties for first (rank 1), listed alphabetically by name. Players and teams
+    from stats/rosters.py current_teams (the coming season's rosters, preseason games,
+    preseason rosters); goalies (listed as G in any game, or with a catches hand) for
+    GSAx, skaters for the rest, the league's rookies (league_rookies) for rookie points."""
+    from stats.rosters import current_teams
+    cur = current_teams()[["player_id", "team_id"]]
+    pl = pd.read_parquet(ROOT / "data" / "clean" / "players.parquet")
+    pl["name"] = pl["first_name"].str.strip() + " " + pl["last_name"].str.strip()
+    goalie_ids = set(duckdb.sql(f"SELECT DISTINCT player_id FROM {F._src('game_rosters')} WHERE position = 'G'")
+                     .df()["player_id"]) | set(pl.loc[pl["catches"].fillna("").str.strip() != "", "player_id"])
+    cur = cur.merge(pl[["player_id", "name"]], on="player_id").sort_values(["name", "player_id"])
+    is_g = cur["player_id"].isin(goalie_ids)
+    rookies = league_rookies(sid)
+
+    def zeros(stat, d):
+        return d.head(LEADER_N).assign(stat=stat, rank=1, value=0, gp=0, season_id=sid)
+
+    return pd.concat([zeros("points", cur[~is_g]), zeros("goals", cur[~is_g]),
+                      zeros("rookie_points", cur[~is_g & cur["player_id"].isin(rookies)]),
+                      zeros("gsax", cur[is_g])], ignore_index=True)
+
+
+def rookie_table(con):
+    """season_year, player_id: the league's rookies (league_rookies) of every regular
+    season on the schedule, for the stat pages' Rookies filter (a player's games in that
+    year's regular season and playoffs count as rookie games)."""
+    years = F.season_years()
+    ids = con.sql(f"""
+        SELECT DISTINCT g.season_id FROM {F._src('games')} g JOIN {F._src('seasons')} s USING (season_id)
+        WHERE s.season_type = 'regular' ORDER BY 1
+    """).df()["season_id"]
+    rows = [(int(years[i]), p) for i in ids for p in sorted(league_rookies(i))]
+    return pd.DataFrame(rows, columns=["season_year", "player_id"])
+
+
+def current_regular_season(con):
+    """The latest regular season on the schedule (data/clean/games, unplayed games
+    included), as the homepage standings (src/components/standings.js)."""
+    return con.sql(f"""
+        SELECT max(g.season_id) FROM {F._src('games')} g JOIN {F._src('seasons')} s USING (season_id)
+        WHERE s.season_type = 'regular'
+    """).fetchall()[0][0]
+RAW_ROSTERS = ROOT / "data" / "raw" / "rosters"
+
+
+def _roster_rookies(season_id):
+    """player_ids flagged rookie ("rookie": "1") in a season's stored team rosters (the
+    league's own flag, as on its rookie stat pages)."""
+    p = RAW_ROSTERS / f"season={season_id}.parquet"
+    if not p.exists():
+        return set()
+    return {int(r["player_id"]) for text in pd.read_parquet(p)["payload"]
+            for r in roster_players(json.loads(text)) if str(r.get("rookie")) == "1"}
+
+
+def league_rookies(season_id):
+    """The league's rookies for a regular season: the rookie flag on that season's
+    rosters. The league sets it some time after the season starts (2026-27: no player
+    flagged on Dec 4, the day before opening night, though the preseason rosters had
+    them), so while no player is flagged, the same year's preseason rosters are used."""
+    found = _roster_rookies(season_id)
+    if found:
+        return found
+    s = pd.read_parquet(ROOT / "data" / "clean" / "seasons.parquet")
+    year = F.season_years()
+    pre = [i for i in s.loc[s["season_type"] == "preseason", "season_id"] if year.get(i) == year.get(season_id)]
+    return set().union(*(_roster_rookies(i) for i in pre))
+
+
+def leaders(games, seasons, sk_games, sk, gg, gstat, season_id):
+    """Homepage stat leaders for a regular season (build: the current one, the latest
+    regular season on the schedule, even before its first game: then placeholders at 0,
+    _leaders_before_games): points,
+    goals, rookie points (the league's rookies, league_rookies), and GSAx (xGA - GA),
+    all situations. One row per stat and player:
+    stat, rank (ties share the higher rank), player_id, team_id (team of the player's
+    latest game that season), value, gp, season_id (build adds name and image_url, the league
+    portrait, for the homepage). Ties on value are ordered by fewer games played, then
+    player_id."""
+    cols = ["stat", "rank", "player_id", "team_id", "value", "gp", "season_id"]
+    sid = season_id
+    season_games = set(games.loc[games["season_id"] == sid, "game_id"])
+    if not season_games:  # before the first game: placeholders, so the boxes aren't empty
+        return _leaders_before_games(sid)[cols]
+    order = games.set_index("game_id")["date"]
+
+    def team_and_gp(pg):
+        pg = pg[pg["game_id"].isin(season_games)].assign(date=lambda d: d["game_id"].map(order))
+        last = pg.sort_values(["date", "game_id"]).groupby("player_id").tail(1).set_index("player_id")["team_id"]
+        return pd.DataFrame({"team_id": last, "gp": pg.groupby("player_id")["game_id"].nunique()})
+
+    def top(stat, values, info):
+        d = info.join(values.rename("value"), how="inner").reset_index()
+        d = d.sort_values(["value", "gp", "player_id"], ascending=[False, True, True]).head(LEADER_N)
+        d["rank"] = d["value"].rank(method="min", ascending=False).astype(int)
+        return d.assign(stat=stat, season_id=sid)
+
+    s = sk[sk["game_id"].isin(season_games)]
+    pts = s.assign(p=s["g"] + s["a1"] + s["a2"]).groupby("player_id")["p"].sum()
+    goals = s.groupby("player_id")["g"].sum()
+    sinfo = team_and_gp(sk_games)
+    rookies = pts[pts.index.isin(league_rookies(sid))]
+    gst = gstat[gstat["game_id"].isin(season_games)].groupby("player_id")[["xga", "ga"]].sum()
+    gsax = (gst["xga"] - gst["ga"]).round(2)
+    out = pd.concat([top("points", pts, sinfo), top("goals", goals, sinfo),
+                     top("rookie_points", rookies, sinfo), top("gsax", gsax, team_and_gp(gg))])
+    return out[cols].reset_index(drop=True)
 
 
 def _csv(df):

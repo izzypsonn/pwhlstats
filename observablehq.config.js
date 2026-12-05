@@ -101,14 +101,23 @@ const pages = [...new Map(sections.flatMap((s) => s.pages.flatMap((p) => [
 ])).reverse().map((p) => [p.path, p])).values()].reverse();
 
 // Top navigation bar (replaces the sidebar). Each section is a dropdown (opens
-// on hover, tap or keyboard focus; CSS only). All pages sit at the root, so
+// on hover, tap or keyboard focus; CSS only). On phones the sections collapse into a
+// panel opened by a menu button (style.css: .nav-open / .nav-burger). All pages sit at the root, so
 // "./<page>" links work from every page.
 function header({path}) {
   const link = (href, name, cls = "") =>
     `<a href=".${href === "/index" ? "/" : href}" class="${cls}${path === href ? " active" : ""}"` +
     `${path === href ? ' aria-current="page"' : ""}>${name}</a>`;
-  const item = (p) => !p.flyout?.length ? link(p.path, p.name) :
-    `<div class="flyout"><button type="button" class="${path === p.path || p.flyout.some((f) => f.path === path) ? "active" : ""}" aria-haspopup="true">` +
+  // flyout: on wide screens the button opens the submenu on hover / focus; on phones (menu
+  // panel) a checkbox + label toggles it instead, open from the start on its own pages
+  const item = (p) => {
+    if (!p.flyout?.length) return link(p.path, p.name);
+    const here = path === p.path || p.flyout.some((f) => f.path === path);
+    const id = `fly${p.path.replace(/\W/g, "-")}`;
+    return `<div class="flyout">` +
+    `<input type="checkbox" id="${id}" class="fly-open"${here ? " checked" : ""} aria-label="${p.name}">` +
+    `<label for="${id}" class="fly-toggle${here ? " active" : ""}" aria-hidden="true">${p.name} <span>▸</span></label>` +
+    `<button type="button" class="${here ? "active" : ""}" aria-haspopup="true">` +
     `${p.name} <span aria-hidden="true">▸</span></button><div class="submenu">` +
     p.flyout.map((f) => {
       if (f.path) return link(f.path, f.name);  // a page (NCAA > Cards)
@@ -117,6 +126,7 @@ function header({path}) {
         : `<span class="disabled" aria-disabled="true" title="No card yet">${icon}${f.name}</span>`; // no card yet
     }).join("") +
     `</div></div>`;
+  };
   const dropdown = (s) => {
     const inside = s.pages.some((p) => p.path === path || p.flyout?.some((f) => f.path === path));
     return `<div class="dropdown">` +
@@ -124,7 +134,10 @@ function header({path}) {
       `<div class="menu">${s.pages.map(item).join("")}</div>` +
       `</div>`;
   };
+  // phones: the sections collapse behind a menu button (a checkbox + label, so no script)
   return `<nav class="topnav">${link("/index", "PWHL stats", "brand")}` +
+    `<input type="checkbox" id="nav-open" class="nav-open" aria-label="Menu">` +
+    `<label for="nav-open" class="nav-burger" aria-hidden="true"><span></span></label>` +
     `<div class="topnav-links">${sections.map(dropdown).join("")}</div></nav>`;
 }
 

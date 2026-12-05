@@ -58,6 +58,14 @@ h1 {
   font-weight: 800;
   letter-spacing: -0.01em;
 }
+/* page titles aren't links (Framework wraps every heading in a #anchor link) */
+h1 .observablehq-header-anchor {
+  pointer-events: none;
+  color: inherit;
+}
+h1 .observablehq-header-anchor::before {
+  display: none; /* the "#" Framework shows on hover */
+}
 .topnav,
 .controls {
   --sans-serif: var(--poppins); /* nav, filter bar, dropdowns and their menus */
@@ -245,6 +253,160 @@ h1 {
   }
 }
 
+/* flyout toggle for the phone menu (checkbox + label); wide screens use the button */
+.fly-open,
+.fly-toggle {
+  display: none;
+}
+
+/* phones: a menu button collapses the sections; checking it (the hidden checkbox
+   .nav-open) opens them in a panel under the header, each section's pages listed */
+.nav-open,
+.nav-burger {
+  display: none;
+}
+@media (max-width: 640px) {
+  .nav-open { /* still focusable (keyboard: Space toggles it), just not visible */
+    display: block;
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+  .nav-burger {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    width: 2rem;
+    height: 2rem;
+    cursor: pointer;
+  }
+  .nav-burger span,
+  .nav-burger span::before,
+  .nav-burger span::after { /* three bars; an X when open */
+    display: block;
+    position: relative;
+    width: 20px;
+    height: 2px;
+    background: var(--theme-foreground);
+    border-radius: 1px;
+    transition: transform 0.15s, background 0.15s;
+  }
+  .nav-burger span::before,
+  .nav-burger span::after {
+    content: "";
+    position: absolute;
+    left: 0;
+  }
+  .nav-burger span::before { top: -6px; }
+  .nav-burger span::after { top: 6px; }
+  .nav-open:checked + .nav-burger span { background: transparent; }
+  .nav-open:checked + .nav-burger span::before { top: 0; transform: rotate(45deg); }
+  .nav-open:checked + .nav-burger span::after { top: 0; transform: rotate(-45deg); }
+  .nav-open:focus-visible + .nav-burger { outline: solid 2px var(--accent); border-radius: 4px; }
+
+  .topnav-links {
+    display: none;
+    position: absolute; /* under the (fixed) header, full width */
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: calc(100vh - var(--observablehq-header-height) - 2rem);
+    overflow-y: auto;
+    flex-direction: column;
+    gap: 0;
+    padding: 0.5rem 1rem 1rem;
+    background: var(--theme-background);
+    border-bottom: solid 1px var(--theme-foreground-faintest);
+    box-shadow: 0 8px 18px rgb(0 0 0 / 0.15);
+    white-space: normal;
+  }
+  .nav-open:checked ~ .topnav-links {
+    display: flex;
+  }
+  /* while the menu is open, the page behind it doesn't scroll; scrolling inside the
+     menu stops at its ends instead of carrying on to the page */
+  html:has(.nav-open:checked),
+  html:has(.nav-open:checked) body {
+    overflow: hidden;
+  }
+  .topnav-links {
+    overscroll-behavior: contain;
+  }
+  /* each section: its name as a heading, its pages always listed below it */
+  .topnav-links .dropdown > button {
+    padding: 0.6rem 0 0.2rem;
+    border: none;
+    font-weight: 700;
+    cursor: default;
+  }
+  .topnav-links .dropdown > button span {
+    display: none; /* no ▾: the menu is already open */
+  }
+  .topnav-links .dropdown .menu {
+    display: block;
+    position: static;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: none;
+    box-shadow: none;
+    font-size: 15px;
+  }
+  .topnav-links .dropdown .menu::before {
+    display: none;
+  }
+  .topnav-links .dropdown .menu a {
+    padding: 0.4rem 0.75rem;
+  }
+  /* flyouts: tap to open / close (the label toggles the hidden checkbox), not focus */
+  .topnav-links .dropdown .flyout > button {
+    display: none;
+  }
+  .topnav-links .fly-open { /* focusable, not visible (Space toggles it) */
+    display: block;
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+  .topnav-links .fly-toggle {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.4rem 0.75rem;
+    color: var(--theme-foreground-muted);
+    cursor: pointer;
+  }
+  .topnav-links .fly-toggle.active {
+    color: var(--theme-foreground-focus);
+    font-weight: 600;
+  }
+  .topnav-links .fly-toggle span {
+    font-size: 0.75em;
+    transition: transform 0.15s;
+  }
+  .topnav-links .fly-open:checked + .fly-toggle span {
+    transform: rotate(90deg); /* ▸ turns to point down when open */
+  }
+  .topnav-links .fly-open:focus-visible + .fly-toggle {
+    outline: solid 2px var(--accent);
+    border-radius: 4px;
+  }
+  .topnav-links .dropdown .flyout > .submenu,
+  .topnav-links .dropdown .flyout:hover > .submenu,
+  .topnav-links .dropdown .flyout:focus-within > .submenu {
+    display: none;
+  }
+  .topnav-links .dropdown .flyout > .fly-open:checked ~ .submenu {
+    display: block;
+  }
+}
+
 /* dark mode: all navigation text a step lighter than the theme's gray, so it
    stands apart from grayed-out items (teams with no card yet). Hover and the
    current page keep their accent colors. */
@@ -257,7 +419,8 @@ h1 {
   .topnav-links a.active,
   .dropdown > button,
   .dropdown > button.active,
-  .dropdown .flyout > button {
+  .dropdown .flyout > button,
+  .dropdown .flyout > .fly-toggle {
     color: var(--nav-text);
   }
   .topnav a:hover,
@@ -269,7 +432,8 @@ h1 {
     color: var(--accent);
   }
   .dropdown .menu a.active,
-  .dropdown .flyout > button.active {
+  .dropdown .flyout > button.active,
+  .dropdown .flyout > .fly-toggle.active {
     color: var(--theme-foreground-focus);
   }
 }
@@ -935,51 +1099,6 @@ h1 {
   display: none;
 }
 
-/* --- homepage: team logo grid ------------------------------------------- */
-.team-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 1rem;
-  max-width: 960px;
-  margin: 1.5rem auto 2rem;
-}
-.team-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 1rem;
-  border: solid 1px color-mix(in srgb, var(--accent) 20%, var(--dropdown-background));
-  border-radius: 8px;
-  background: var(--dropdown-background);
-  transition: border-color 0.15s, transform 0.15s;
-}
-.team-tile img {
-  width: 96px;
-  height: 96px;
-  object-fit: contain;
-}
-.team-tile:hover,
-.team-tile:focus-visible {
-  border-color: var(--accent);
-  transform: translateY(-2px);
-}
-/* no card yet (expansion teams): grayed out, no hover, not clickable (no href) */
-.team-tile.disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-.team-tile.disabled img {
-  filter: grayscale(1);
-}
-.team-tile.disabled:hover {
-  border-color: color-mix(in srgb, var(--accent) 20%, var(--dropdown-background));
-  transform: none;
-}
-@media (max-width: 640px) {
-  .team-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 0.6rem; }
-  .team-tile img { width: 64px; height: 64px; }
-}
-
 /* --- team cards page ------------------------------------------------------ */
 .card-title {
   display: flex;
@@ -1003,6 +1122,20 @@ h1 {
   width: 100%;
   height: auto;
   margin-bottom: 1rem;
+}
+/* phones: the vertical panels (rink.js panel vertical) instead of the wide ones; the
+   Copy / Save buttons stay (they copy the wide panel) */
+.card-panel-svg-v {
+  display: none;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  margin: 0 auto 0.5rem;
+}
+@media (max-width: 640px) {
+  .card-panel-svg-v { display: block; }
+  .card-panel-svg { display: none; }
+  .team-card .card-actions.panel-actions { margin: 0 0 1.5rem; justify-content: center; } /* beats the rule below */
 }
 .card-actions.panel-actions { /* Copy / Save under each team-card panel (src/components/panelImage.js); two classes so it beats .card-actions below */
   /* up into the panel's 1rem bottom margin and the empty strip at the bottom of its
@@ -1335,3 +1468,183 @@ h1 {
 #observablehq-main h1.ww-title { /* WOWY page title (src/wowy.md): a little room below the header bar */
   margin-top: 1rem;
 }
+
+/* --- homepage upcoming games (src/components/upcomingGames.js) ------------- */
+.upcoming {
+  display: grid;
+  gap: 1rem;
+  margin: 0.5rem 0 2rem;
+}
+.upcoming-day {
+  padding: 0.75rem 1rem;
+  border: solid 1px color-mix(in srgb, var(--accent) 20%, var(--dropdown-background));
+  border-radius: 8px;
+  background: var(--dropdown-background);
+}
+.upcoming-day h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  color: var(--theme-foreground-muted);
+}
+.upcoming-game {
+  display: grid;
+  grid-template-columns: auto auto auto 1fr;
+  grid-template-areas: "away at home time" "venue venue venue venue";
+  align-items: center;
+  column-gap: 0.6rem;
+  padding: 0.45rem 0;
+  border-top: solid 1px var(--theme-foreground-faintest);
+}
+.upcoming-day h3 + .upcoming-game { border-top: none; }
+.upcoming-team { display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600; }
+.upcoming-team img { width: 28px; height: 28px; object-fit: contain; }
+.upcoming-at { color: var(--theme-foreground-faint); }
+.upcoming-time { grid-area: time; justify-self: end; font-variant-numeric: tabular-nums; }
+.upcoming-venue { grid-area: venue; font-size: 0.8rem; color: var(--theme-foreground-muted); }
+.upcoming-none { color: var(--theme-foreground-muted); }
+
+/* --- homepage layout: upcoming games | standings --------------------------- */
+.home-columns {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(0, 1.4fr);
+  gap: 2rem;
+  align-items: start;
+}
+.home-columns h2 { margin-top: 0; }
+@media (max-width: 800px) {
+  .home-columns { grid-template-columns: 1fr; }
+  .home-columns > section:last-child { order: -1; } /* standings above upcoming games */
+}
+
+/* --- homepage standings (src/components/standings.js) ---------------------- */
+.standings-box {
+  margin: 0.5rem 0 2rem;
+  padding: 0.75rem 1rem;
+  border: solid 1px color-mix(in srgb, var(--accent) 20%, var(--dropdown-background));
+  border-radius: 8px;
+  background: var(--dropdown-background);
+  overflow-x: auto;
+}
+.standings { width: 100%; max-width: none; margin: 0; font-variant-numeric: tabular-nums; }
+.standings th { color: var(--theme-foreground-muted); font-weight: 600; }
+.standings th:nth-child(n+3), .standings td:nth-child(n+3) { text-align: right; }
+.standings td:first-child { color: var(--theme-foreground-muted); width: 1.5rem; }
+.standings td:nth-child(4) { font-weight: 700; }
+.standings tbody tr:last-child td { border-bottom: none; }
+.standings + .standings { margin-top: 1.25rem; }
+.standings-switch {
+  display: inline-flex;
+  margin-bottom: 0.75rem;
+  border: solid 1px color-mix(in srgb, var(--accent) 40%, var(--dropdown-background));
+  border-radius: 6px;
+  overflow: hidden;
+}
+.standings-switch button {
+  padding: 0.3rem 0.8rem;
+  border: none;
+  background: none;
+  color: var(--theme-foreground-muted);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.standings-switch button + button { border-left: solid 1px color-mix(in srgb, var(--accent) 40%, var(--dropdown-background)); }
+.standings-switch button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  color: var(--theme-foreground);
+  font-weight: 600;
+}
+
+/* standings: playoff line (conference view), clinch prefixes, key */
+/* header underline and playoff line: a touch brighter than Framework's thead line (fainter = 30% foreground) */
+.standings { --standings-rule: color-mix(in srgb, var(--theme-foreground) 38%, var(--theme-background-b)); }
+@media (prefers-color-scheme: light) {
+  .standings { --standings-rule: color-mix(in srgb, var(--theme-foreground) 62%, var(--theme-background-a)); }
+}
+.standings thead tr,
+.standings tr.playoff-line { border-bottom-color: var(--standings-rule); }
+.standings .clinch { color: var(--theme-foreground-muted); font-weight: 600; margin-right: -0.2rem; }
+/* column labels with a phone version ([full, short] in standings.js), at the same
+   width as the team-name swap (.team-full / .team-abbr) */
+.label-short { display: none; }
+@media (max-width: 640px) {
+  .label-full { display: none; }
+  .label-short { display: inline; }
+}
+.standings-key { margin: 0.75rem 0 0; font-size: 0.8rem; color: var(--theme-foreground-muted); max-width: none; }
+
+/* --- homepage stat leaders (src/components/leaders.js) --------------------- */
+.leaders {
+  container-type: inline-size;
+  margin: 1rem 0 2rem;
+}
+.leaders-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+/* one row of four; stacked on phone-sized widths */
+@container (max-width: 600px) { .leaders-grid { grid-template-columns: 1fr; } }
+.leaders-box {
+  padding: 0.75rem 0.8rem;
+  border: solid 1px color-mix(in srgb, var(--accent) 20%, var(--dropdown-background));
+  border-radius: 8px;
+  background: var(--dropdown-background);
+}
+.leaders-box h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+.leaders-season { font-size: 0.8rem; font-weight: normal; color: var(--theme-foreground-muted); }
+.leaders-box ol { list-style: none; margin: 0; padding: 0; }
+.leaders-box li {
+  display: grid;
+  grid-template-columns: 0.8rem 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0;
+  border-top: solid 1px var(--theme-foreground-faintest);
+}
+.leaders-box li:first-child { border-top: none; }
+/* the leader: portrait + team logo as on the skater cards (.skater-photo), smaller */
+.leaders-top {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.25rem 0 0.75rem;
+  border-bottom: solid 1px var(--theme-foreground-faintest);
+}
+.leaders-photo { position: relative; flex: none; width: 72px; height: 72px; }
+.leaders-portrait {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 50%;
+  background: var(--theme-foreground-faintest);
+}
+.leaders-logo {
+  position: absolute;
+  right: -8px;
+  bottom: -4px;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+.leaders-top-id { display: flex; flex-direction: column; min-width: 0; }
+.leaders-top-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.leaders-top-value {
+  font-family: var(--condensed);
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.leaders-rank { color: var(--theme-foreground-muted); font-variant-numeric: tabular-nums; }
+.leaders-box li img { width: 18px; height: 18px; object-fit: contain; }
+.leaders-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
+.leaders-value { font-variant-numeric: tabular-nums; font-weight: 600; }

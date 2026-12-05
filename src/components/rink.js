@@ -72,19 +72,27 @@ function markings(g, clipId) {
   g.append("circle").attr("r", 15).attr("fill", "none").attr("stroke", BLUE).attr("stroke-width", thin);
 }
 
-/** One panel: rink + heatmap + stats in the neutral zone + color bar on the right. */
+/** One panel: rink + heatmap + stats in the neutral zone + color bar on the right.
+ *  vertical: the phone layout (style.css shows one or the other): the rink turned so
+ *  offense is at the top, direction labels above and below it, the stats in the neutral
+ *  zone on either side of the center circle, the color bar across the bottom. Text and
+ *  the logo stay upright. */
 function panel({grid, left, right, scale, max, store, logo, title, leftText, rightText, note, barLabel, tickDigits,
-                def = "defense", off = "offense"}) {
+                def = "defense", off = "offense", vertical = false}) {
   const id = `rink-${Math.random().toString(36).slice(2, 9)}`;
   const {levels, below, above, colors} = bands(scale, max);
   const contours = d3.contours().size([grid.nx, grid.ny]).thresholds(levels);
-  const svg = d3.create("svg").attr("class", "card-panel-svg").attr("viewBox", [-103, -53, 240, 115]);
-  svg.append("text").attr("y", -47).attr("text-anchor", "middle").attr("dominant-baseline", "middle")
+  const svg = d3.create("svg").attr("class", vertical ? "card-panel-svg-v" : "card-panel-svg")
+    .attr("viewBox", vertical ? [-47, -117, 94, 247] : [-103, -53, 240, 115]);
+  svg.append("text").attr("y", vertical ? -111 : -47).attr("text-anchor", "middle").attr("dominant-baseline", "middle")
     .attr("font-size", 20 * PT).attr("fill", "currentColor").text(title);
 
-  svg.append("clipPath").attr("id", id)
+  // the rink (ice, heatmap, markings, boards) in its own group: turned a quarter turn
+  // counterclockwise when vertical, so +x (offense) points up
+  const rink = svg.append("g").attr("transform", vertical ? "rotate(-90)" : null);
+  rink.append("clipPath").attr("id", id)
     .append("rect").attr("x", -L).attr("y", -W).attr("width", 2 * L).attr("height", 2 * W).attr("rx", CORNER);
-  const ice = svg.append("g").attr("clip-path", `url(#${id})`);
+  const ice = rink.append("g").attr("clip-path", `url(#${id})`);
   ice.append("rect").attr("x", -L).attr("y", -W).attr("width", 2 * L).attr("height", 2 * W).attr("fill", "#ffffff");
   for (const [values, rotate] of [[right, false], [left, true]]) {
     // grid units: d3.contours puts value (i, j) at (i + 0.5, j + 0.5); grid point
@@ -107,14 +115,16 @@ function panel({grid, left, right, scale, max, store, logo, title, leftText, rig
         return k === LEVELS - 1 ? above : colors[k];
       });
   }
-  markings(svg.append("g"), id);
-  // logo in the center circle (CircularImage, radius 14)
+  markings(rink.append("g"), id);
+  rink.append("rect").attr("x", -L).attr("y", -W).attr("width", 2 * L).attr("height", 2 * W).attr("rx", CORNER)
+    .attr("fill", "none").attr("stroke", BOARDS).attr("stroke-width", 1);
+  // logo in the center circle (CircularImage, radius 14), upright either way
   const lc = `${id}-logo`;
   svg.append("clipPath").attr("id", lc).append("circle").attr("r", 14);
   svg.append("image").attr("href", logo).attr("x", -10).attr("y", -9).attr("width", 20).attr("height", 18)
     .attr("clip-path", `url(#${lc})`);
-  svg.append("rect").attr("x", -L).attr("y", -W).attr("width", 2 * L).attr("height", 2 * W).attr("rx", CORNER)
-    .attr("fill", "none").attr("stroke", BOARDS).attr("stroke-width", 1);
+
+  if (vertical) return verticalText(svg, {leftText, rightText, def, off, barLabel, tickDigits, max, levels, colors, below, above});
 
   // direction label at the top of the neutral zone, centered over the stats below
   for (const [x, s] of [[-12.5, `← ${def}`], [12.5, `${off} →`]]) {
@@ -161,6 +171,50 @@ function panel({grid, left, right, scale, max, store, logo, title, leftText, rig
   return svg.node();
 }
 
+/** The vertical panel's text and color bar (panel() above, vertical: true). Units are
+ *  feet as in the wide panel; the rink spans x -42.5..42.5, y -100 (offense end) to 100. */
+function verticalText(svg, {leftText, rightText, def, off, barLabel, tickDigits, max, levels, colors, below, above}) {
+  // direction labels off the ends of the rink, in the page's text color
+  for (const [y, s] of [[-104, `↑ ${off}`], [104.5, `↓ ${def}`]]) {
+    svg.append("text").attr("y", y).attr("text-anchor", "middle").attr("dominant-baseline", "middle")
+      .attr("font-size", 12 * PT).attr("fill", "currentColor").text(s);
+  }
+  // stats in the neutral zone: offense between the center circle and the top blue line,
+  // defense between it and the bottom one (black on the white ice)
+  for (const [y, lines] of [[-20, rightText], [20.5, leftText]]) {
+    const t = svg.append("text").attr("y", y).attr("text-anchor", "middle").attr("dominant-baseline", "middle")
+      .attr("font-size", 15 * PT).attr("fill", "#000000");
+    lines.forEach((s, i) => {
+      const ts = t.append("tspan").attr("x", 0).attr("dy", i === 0 ? `${-0.6 * (lines.length - 1)}em` : "1.2em").text(s.text ?? s);
+      if (s.small === true) ts.attr("font-size", 12 * PT);
+    });
+  }
+  // color bar across the bottom: 23 bands with triangle ends, 9 ticks under it
+  const top = 109, bh = 4, x0 = -38, w = 76, tri = 4;
+  const bx = (v) => x0 + (w * (v + max)) / (2 * max);
+  const bar = svg.append("g");
+  colors.forEach((c, k) => bar.append("rect").attr("y", top).attr("height", bh)
+    .attr("x", bx(levels[k])).attr("width", bx(levels[k + 1]) - bx(levels[k]) + 0.05).attr("fill", c));
+  bar.append("path").attr("d", `M${x0},${top} L${x0 - tri},${top + bh / 2} L${x0},${top + bh} Z`).attr("fill", below);
+  bar.append("path").attr("d", `M${x0 + w},${top} L${x0 + w + tri},${top + bh / 2} L${x0 + w},${top + bh} Z`).attr("fill", above);
+  bar.append("path").attr("fill", "none").attr("stroke", "currentColor").attr("stroke-width", 0.13)
+    .attr("d", `M${x0},${top} L${x0 + w},${top} L${x0 + w + tri},${top + bh / 2} L${x0 + w},${top + bh} ` +
+      `L${x0},${top + bh} L${x0 - tri},${top + bh / 2} Z`);
+  for (let k = 0; k <= 8; k++) {
+    const v = -max + (max * k) / 4, x = bx(v);
+    bar.append("line").attr("x1", x).attr("x2", x).attr("y1", top + bh).attr("y2", top + bh + 0.6)
+      .attr("stroke", "currentColor").attr("stroke-width", 0.13);
+    if (k % 2) continue; // every other tick labeled: nine labels don't fit across
+    bar.append("text").attr("x", x).attr("y", top + bh + 1.2).attr("text-anchor", "middle")
+      .attr("dominant-baseline", "hanging").attr("font-size", 10 * PT).attr("fill", "currentColor")
+      .text((Math.abs(v) < 1e-12 ? 0 : v).toFixed(tickDigits).replace("-", "−"));
+  }
+  const lab = svg.append("text").attr("y", top + bh + 7).attr("text-anchor", "middle")
+    .attr("dominant-baseline", "hanging").attr("font-size", 10 * PT).attr("fill", "currentColor");
+  barLabel.forEach((s, i) => lab.append("tspan").attr("x", 0).attr("dy", i === 0 ? 0 : "1.2em").text(s));
+  return svg.node();
+}
+
 // panel text for the PWHL cards; the NCAA cards pass their own (src/ncaa-team-cards.md)
 export const TEAM_CARD_TEXT = {
   ev: "5v5", st: "Special Teams", fin: "Saving/Finishing",
@@ -187,26 +241,30 @@ export function teamCard({data, card, logo, text = {}}) {
   div.style.fontFamily = FONT;
 
   const m = card.maps, g = data.grid, st = data.store;
-  div.append(panel({
+  // each panel twice: wide, and vertical for phones (style.css shows one); the page's
+  // Copy / Save buttons go with the wide one (svg.card-panel-svg), so images are the
+  // same on every screen
+  const both = (opts) => div.append(panel({...opts, vertical: true}), panel(opts));
+  both({
     grid: g, left: m.ev_def, right: m.ev_off, scale: "ev", max: data.scales.ev, store: st.ev, logo, def: tx.def, off: tx.off,
     title: tx.ev, tickDigits: 4,
     leftText: lines(tx.xga, "xga60", card.xga60.toFixed(2)),
     rightText: lines(tx.xgf, "xgf60", card.xgf60.toFixed(2)),
     barLabel: tx.rateBar
-  }));
-  div.append(panel({
+  });
+  both({
     grid: g, left: m.pk, right: m.pp, scale: "st", max: data.scales.st, store: st.st, logo, def: tx.def, off: tx.off,
     title: tx.st, tickDigits: 3,
     leftText: lines(tx.pkxga, "pk_xga60", card.pk_xga60.toFixed(2)),
     rightText: lines(tx.ppxgf, "pp_xgf60", card.pp_xgf60.toFixed(2)),
     barLabel: tx.rateBar
-  }));
-  div.append(panel({
+  });
+  both({
     grid: g, left: m.sv, right: m.fin, scale: "fin", max: data.scales.fin, store: st.fin, logo, def: tx.def, off: tx.off,
     title: tx.fin, tickDigits: 3,
     leftText: lines("dSv%:", "dsv", pp(card.dsv)),
     rightText: lines("dSh%:", "dsh", pp(card.dsh)),
     barLabel: tx.finBar
-  }));
+  });
   return div;
 }
