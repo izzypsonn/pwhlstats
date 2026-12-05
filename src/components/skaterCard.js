@@ -45,7 +45,9 @@ export function skaterCard({rows, season, teamName, rank, percentiles = false, p
   const pal = PALETTES[palette] ?? PALETTES.pwhl;
   const pct = percentiles ? rank : null;
   const r = rows.find((d) => d.season_year === season);
-  const w = Math.min(width, 640);
+  // charts fit inside the card: page width minus the card's side padding + border
+  // (style.css .skater-card: 1.25rem each side, 0.75rem on phones up to 480px)
+  const w = Math.min(width - (width <= 480 ? 26 : 42), 640);
 
   // the two modes differ in value, center, scale and labels only
   const m = pct
@@ -104,7 +106,8 @@ export function skaterCard({rows, season, teamName, rank, percentiles = false, p
       </div>
       <div class="skater-id">
         <h1>${r.player}</h1>
-        <div class="skater-meta">${r.pos === "D" ? "Defense" : "Forward"} · ${teamName.get(r.team_id) ?? r.team}</div>
+        <div class="skater-meta">${r.pos === "D" ? "Defense" : "Forward"}<span class="skater-sep"> · </span><span
+          class="skater-team">${teamName.get(r.team_id) ?? r.team}</span></div>
       </div>
       <!-- Net Impact in the top-right corner -->
       <div class="skater-ni">

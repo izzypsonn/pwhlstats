@@ -7,9 +7,15 @@ toc: false
 import "./components/fonts.js"; // self-hosted Poppins + Barlow Condensed
 import {logoUrlLarge, seasonLabel, dropdown} from "./components/stats.js";
 import {teamCard} from "./components/rink.js";
+import {panelImageButtons} from "./components/panelImage.js";
 
 const teams = FileAttachment("data/stats/teams.csv").csv({typed: true});
 const data = FileAttachment("data/cards/cards.json").json();
+// team logos for the panels' Copy / Save image buttons, fetched only when one is pressed
+const logosFile = FileAttachment("data/team-logos.zip");
+let logosZip;
+const logos = () => (logosZip ??= logosFile.zip());
+const CANADIAN = new Set(["HAM", "MTL", "OTT", "TOR", "VAN"]);
 ```
 
 ```js
@@ -48,6 +54,16 @@ if (!team) {
     <h1>${team.name}</h1>
     ${seasonIn ?? ""}
   </div>`);
-  display(teamCard({data, card, logo: logoUrlLarge(card.team_id)}));
+  // Canadian teams' cards use Canadian spelling
+  const text = CANADIAN.has(team.abbr) ? {def: "defence", off: "offence"} : {};
+  const fig = teamCard({data, card, logo: logoUrlLarge(card.team_id), text});
+  // Copy / Save image buttons under each panel; saved images get a title, e.g.
+  // "Boston Fleet 2025–26 5v5" (the panel's own title)
+  for (const svg of fig.querySelectorAll("svg.card-panel-svg")) {
+    const panelTitle = svg.querySelector("text")?.textContent ?? "";
+    svg.after(panelImageButtons(svg, {logos, teamId: card.team_id,
+                                      title: `${team.name} ${seasonLabel(season)} ${panelTitle}`}));
+  }
+  display(fig);
 }
 ```

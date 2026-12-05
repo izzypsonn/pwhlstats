@@ -1,6 +1,6 @@
 {
   "model": "Net Impact (skater)",
-  "built": "2026-12-03T06:24:49+00:00",
+  "built": "2026-12-03T20:20:50+00:00",
   "units": "gaa_* in goals per 60 of an average game vs an average skater at the position; net_impact and ni_* in 5 x SDs of the season's regulars' GAA/60",
   "scale": 5,
   "average_game": {
@@ -35,14 +35,14 @@
       "regulars": 108,
       "regular_min_toi_min": 250.166667,
       "gaa60_mean": -0.00984,
-      "gaa60_sd": 0.128347
+      "gaa60_sd": 0.128349
     },
     "2026": {
       "teams": 8,
       "regulars": 144,
       "regular_min_toi_min": 205.316667,
       "gaa60_mean": -0.014607,
-      "gaa60_sd": 0.136349
+      "gaa60_sd": 0.136351
     }
   }
 }

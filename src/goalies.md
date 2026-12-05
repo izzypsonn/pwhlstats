@@ -39,7 +39,7 @@ const sit = Generators.input(sitIn);
 const modeIn = dropdown(["Totals", "/60"], {label: "Rate", value: "Totals"});
 const mode = Generators.input(modeIn);
 const teamIdByName = new Map(teams.map((d) => [d.name, d.team_id]));
-const teamIn = categoryPicker(d3.sort(teams, (d) => d.name).map((d) => d.name), {label: "Teams", icon: (name) => logoUrl(teamIdByName.get(name))});
+const teamIn = categoryPicker(d3.sort(teams, (d) => d.name).map((d) => d.name), {label: "Teams", icon: (name) => logoUrl(teamIdByName.get(name)), selectAll: true});
 const teamPick = Generators.input(teamIn);
 const minGpIn = Inputs.number([0, Infinity], {label: "Min. GP", value: 10, step: 1, width: 70});
 const minGp = Generators.input(minGpIn);

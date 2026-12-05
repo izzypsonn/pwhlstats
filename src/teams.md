@@ -33,7 +33,11 @@ phone.onchange = () => { if (filters && !phone.matches) filters.open = true; }; 
 ```js
 const seasonIn = seasonInputs(seasons, games);
 const pick = Generators.input(seasonIn.pick);
-const stype = Generators.input(seasonIn.type);
+// playoffs: left out, own rows, merged into the regular season, or alone
+const PLAYOFFS = new Map([["Off", "Regular season"], ["Separate", "Regular season + playoffs"],
+                          ["With regular season", "Regular season + playoffs"], ["Playoffs only", "Playoffs"]]);
+const playoffsIn = dropdown(PLAYOFFS.keys(), {label: "Include playoffs"});
+const playoffs = Generators.input(playoffsIn);
 const sitIn = dropdown(SITUATIONS.keys(), {label: "Situation"});
 const sit = Generators.input(sitIn);
 const modeIn = dropdown(["Totals", "/60"], {label: "Rate", value: "Totals"});
@@ -41,7 +45,7 @@ const mode = Generators.input(modeIn);
 const shareIn = toggleGroup(["Percentages", "Plus-minus"], {label: "Display", value: ["Percentages"]});
 const shareMode = Generators.input(shareIn);
 const teamIdByName = new Map(teams.map((d) => [d.name, d.team_id]));
-const teamPickIn = categoryPicker(d3.sort(teams, (d) => d.name).map((d) => d.name), {label: "Teams", icon: (name) => logoUrl(teamIdByName.get(name))});
+const teamPickIn = categoryPicker(d3.sort(teams, (d) => d.name).map((d) => d.name), {label: "Teams", icon: (name) => logoUrl(teamIdByName.get(name)), selectAll: true});
 const teamPick = Generators.input(teamPickIn);
 const CATEGORIES = ["Record", "Goals", "Expected goals", "Shots on goal", "Special teams", "PDO", "Penalties"];
 const catIn = categoryPicker(CATEGORIES);
@@ -54,7 +58,7 @@ const combine = Generators.input(combineIn);
 <summary>Filters</summary>
 <div class="controls">
   <div class="control-stack">${seasonIn.pick} ${combineIn}</div>
-  <div class="control-stack">${seasonIn.type} ${sitIn}</div>
+  <div class="control-stack">${playoffsIn} ${sitIn}</div>
   <div class="control-stack">${catIn} ${teamPickIn}</div>
   <div class="control-stack">${shareIn} ${modeIn}</div>
 </div>
@@ -63,19 +67,22 @@ const combine = Generators.input(combineIn);
 ```js
 const FIELDS = ["toi", "gf", "ga", "sf", "sa", "xgf", "xga", "pen", "pend", "pim"];
 const GFIELDS = ["w", "otw", "sow", "l", "otl", "sol", "pts", "ppg", "ppo", "ppga", "tsh", "shg", "shga"];
+const stype = PLAYOFFS.get(playoffs);
 const scope = gameScope(seasons, games, pick, stype);  // games in the chosen seasons / dates
 const G = scope.games;
 const sits = SITUATIONS.get(sit);
 const info = new Map(teams.map((d) => [d.team_id, d]));
 const split = scope.multi && !combine;
-const key = split ? (d) => `${d.team_id}|${G.get(d.game_id).year}` : (d) => d.team_id;
+const sepPO = playoffs === "Separate";  // playoff games get their own rows
+const part = (g) => `${split ? g.year : ""}|${sepPO && g.type === "playoffs" ? "playoffs" : ""}`;
+const key = (d) => `${d.team_id}|${part(G.get(d.game_id))}`;
 
 const pickedTeams = new Set(teams.filter((d) => teamPick.includes(d.name)).map((d) => d.team_id));
 const gRows = teamGames.filter((d) => G.has(d.game_id) && pickedTeams.has(d.team_id));
 const tot = sumBy(stats.filter((d) => G.has(d.game_id) && (!sits || sits.includes(d.sit))), key, FIELDS);
 const fullTot = sumBy(stats.filter((d) => G.has(d.game_id)), key, FIELDS);
 // Gold Plan race: whole regular seasons only (none when picking by dates)
-const goldKey = split ? (d) => `${d.team_id}|${seasonYear.get(d.season_id)}` : (d) => d.team_id;
+const goldKey = (d) => `${d.team_id}|${split ? seasonYear.get(d.season_id) : ""}|`;
 const seasonYear = new Map(seasons.map((d) => [d.season_id, d.season_year]));
 const gold = d3.group(teamGold.filter((d) => scope.seasonIds.has(d.season_id)), goldKey);
 const rates = mode === "/60";
@@ -92,6 +99,14 @@ function goldRace(grp) {
   return r;
 }
 
+// playoff rows are labeled by the calendar year they were played in: "2026 playoffs"
+const poYears = [...new Set([...G.values()].filter((g) => g.type === "playoffs").map((g) => g.year))].sort((a, b) => a - b);
+function poLabel(ys) {
+  if (scope.dates) return `${scope.label} playoffs`;
+  const consecutive = ys.every((y, i) => i === 0 || y === ys[i - 1] + 1);
+  return (ys.length > 1 && consecutive ? `${ys[0]} to ${ys[ys.length - 1]}` : ys.join(", ")) + " playoffs";
+}
+
 const rows = [];
 for (const [k, grp] of d3.group(gRows, key)) {
   const t = tot.get(k) ?? zeros(FIELDS), g = {...sumBy(grp, () => 0, GFIELDS).get(0), gp: grp.length};
@@ -101,7 +116,9 @@ for (const [k, grp] of d3.group(gRows, key)) {
   const sh = ratio(t.gf, t.sf), sv = 1 - ratio(t.ga, t.sa);
   rows.push({
     team: tm?.name ?? `#${grp[0].team_id}`, abbr: tm?.abbr, team_id: grp[0].team_id,
-    season: split ? seasonLabel(G.get(grp[0].game_id).year) : scope.label,
+    season: sepPO && G.get(grp[0].game_id).type === "playoffs"
+      ? poLabel(split ? [G.get(grp[0].game_id).year] : poYears)
+      : split ? seasonLabel(G.get(grp[0].game_id).year) : scope.label,
     ...g, otw: g.otw + g.sow, otl: g.otl + g.sol, ptsp: ratio(g.pts, 3 * g.gp),
     rowWins: g.w + g.otw,
     totalWins: g.w + g.otw + g.sow,
@@ -194,7 +211,7 @@ const pointsCompare = (a, b, desc) => (desc ? 1 : -1) * (place.get(a) - place.ge
 const rec = "Record";
 const columns = [
   {id: "team", label: "Team", type: "text", value: (d) => d.team, render: (d) => teamCell([d.team_id], d.team, d.abbr)},
-  {id: "season", label: "Season", type: "text", value: (d) => d.season, hidden: !split},
+  {id: "season", label: "Season", type: "text", value: (d) => d.season, hidden: !split && !sepPO},
   {id: "gp", label: "GP", title: "Games played", value: (d) => d.gp, format: fmt.int, group: rec},
   {id: "pts", label: "PTS", title: "Points: 3 per regulation win, 2 per overtime win, 1 per overtime loss", value: (d) => d.pts, format: fmt.int, group: rec, hidden: !regOnly, compare: regOnly && !scope.multi ? pointsCompare : undefined},
   {id: "w", label: "W", title: "Regulation wins", value: (d) => d.w, format: fmt.int, group: rec},

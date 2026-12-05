@@ -35,18 +35,43 @@ function loadTeams() {
   }
 }
 const teams = loadTeams();
+
+// Images for the cards' Copy / Save image buttons, one file each: the build copies every
+// member of src/data/card-images.zip (stats/card_images.py) out to
+// data/card-images/<member>, so a page fetches only the images a card needs
+// (src/components/copyCard.js cardImage). If the list can't be read, none are copied
+// and copied card images come out without portraits / logos.
+const CARD_IMAGES_PY = `
+import json, sys
+sys.path.insert(0, ".")
+from stats.card_images import members
+print(json.dumps([name for name, _ in members()]))
+`;
+function loadCardImages() {
+  try {
+    return JSON.parse(execFileSync(python, ["-c", CARD_IMAGES_PY], {encoding: "utf-8"}))
+      .map((name) => `/data/card-images/${name}`);
+  } catch (e) {
+    console.warn("observablehq.config.js: card image list not loaded:", e.message);
+    return [];
+  }
+}
+const cardImages = loadCardImages();
 const logo = (id) => `https://assets.leaguestat.com/pwhl/logos/50x50/${id}.png`; // as logoUrl in src/components/stats.js
 
 // Header dropdowns, left to right. A page entry with `flyout` is a submenu (its
 // items are links, not pages, or greyed-out text for teams with no card yet; rel="external" stops Framework's build-time link
 // check, which counts ?query links as broken); every `path` also goes in `pages` (Framework uses
-// that list for search and the build).
+// that list for search and the build). A flyout item with a `path` (and no `href`) is a page
+// link, also put in `pages` (NCAA > Cards).
 const sections = [
   {name: "Cards", pages: [
     {name: "Teams", path: "/team-cards", flyout: teams.map((t) => ({
       name: t.name, href: t.card ? `/team-cards?team=${t.abbr}` : null, icon: logo(t.id)
     }))},
-    {name: "Skaters", path: "/skater-cards"} // no flyout: the page has a player search
+    {name: "Skaters", path: "/skater-cards"}, // no flyout: the page has a player search
+    {name: "Goalies", path: "/goalie-cards"},
+    {name: "WOWY", path: "/wowy"}
   ]},
   {name: "Stats", pages: [
     {name: "Teams", path: "/teams"},
@@ -54,9 +79,26 @@ const sections = [
     {name: "On-Ice", path: "/on-ice"},
     {name: "Goalies", path: "/goalies"},
     {name: "Net Impact", path: "/net-impact"}
+  ]},
+  {name: "NCAA", pages: [
+    {name: "Cards", path: "/ncaa-team-cards", flyout: [
+      {name: "Teams", path: "/ncaa-team-cards"},
+      {name: "Goalies", path: "/ncaa-goalie-cards"}
+    ]},
+    {name: "Teams", path: "/ncaa-teams"},
+    {name: "Skaters", path: "/ncaa-skaters"},
+    {name: "Goalies", path: "/ncaa-goalies"}
+  ]},
+  {name: "About", pages: [
+    {name: "Dictionary", path: "/dictionary"},
+    {name: "For Nerds", path: "/for-nerds"},
+    {name: "Contact", path: "/contact"}
   ]}
 ];
-const pages = sections.flatMap((s) => s.pages.map(({name, path}) => ({name, path})));
+const pages = [...new Map(sections.flatMap((s) => s.pages.flatMap((p) => [
+  {name: p.name, path: p.path},
+  ...(p.flyout ?? []).filter((f) => f.path).map((f) => ({name: `${s.name} ${p.name}: ${f.name}`, path: f.path}))
+])).reverse().map((p) => [p.path, p])).values()].reverse();
 
 // Top navigation bar (replaces the sidebar). Each section is a dropdown (opens
 // on hover, tap or keyboard focus; CSS only). All pages sit at the root, so
@@ -66,16 +108,17 @@ function header({path}) {
     `<a href=".${href === "/index" ? "/" : href}" class="${cls}${path === href ? " active" : ""}"` +
     `${path === href ? ' aria-current="page"' : ""}>${name}</a>`;
   const item = (p) => !p.flyout?.length ? link(p.path, p.name) :
-    `<div class="flyout"><button type="button" class="${path === p.path ? "active" : ""}" aria-haspopup="true">` +
+    `<div class="flyout"><button type="button" class="${path === p.path || p.flyout.some((f) => f.path === path) ? "active" : ""}" aria-haspopup="true">` +
     `${p.name} <span aria-hidden="true">▸</span></button><div class="submenu">` +
     p.flyout.map((f) => {
+      if (f.path) return link(f.path, f.name);  // a page (NCAA > Cards)
       const icon = `<img src="${f.icon}" alt="" width="20" height="20" loading="lazy">`;
       return f.href ? `<a href=".${f.href}" rel="external">${icon}${f.name}</a>`
         : `<span class="disabled" aria-disabled="true" title="No card yet">${icon}${f.name}</span>`; // no card yet
     }).join("") +
     `</div></div>`;
   const dropdown = (s) => {
-    const inside = s.pages.some((p) => p.path === path);
+    const inside = s.pages.some((p) => p.path === path || p.flyout?.some((f) => f.path === path));
     return `<div class="dropdown">` +
       `<button type="button" class="${inside ? "active" : ""}" aria-haspopup="true">${s.name} <span aria-hidden="true">▾</span></button>` +
       `<div class="menu">${s.pages.map(item).join("")}</div>` +
@@ -89,6 +132,7 @@ export default {
   title: "PWHL stats",
 
   pages,
+  dynamicPaths: cardImages,
   sidebar: false,
   pager: false,  // no "Previous page / Next page" links at the bottom
   header,
@@ -108,11 +152,12 @@ export default {
 
   // Shown on every page. The trademark notice covers the league/team names and the
   // team logos (hotlinked from the league's HockeyTech asset server, see logoUrl in
-  // src/components/stats.js).
+  // src/components/stats.js; NCAA school logos from NCAA.com, see ncaaLogoUrl in
+  // src/components/ncaa.js).
   footer:
-    "<p>Data: PWHL / HockeyTech feeds. Built with Observable Framework.</p>" +
+    "<p>Data: PWHL / HockeyTech feeds; NCAA: Genius Sports live stats via USCHO. Built with Observable Framework.</p>" +
     "<p>This is an independent fan site. It is not affiliated with, endorsed by, or sponsored by " +
-    "the Professional Women's Hockey League (PWHL) or any of its teams. PWHL and team names, " +
-    "logos, and marks are trademarks of their respective owners and are used here for " +
-    "identification purposes only.</p>",
+    "the Professional Women's Hockey League (PWHL) or any of its teams, or by the NCAA or any of " +
+    "its member schools. PWHL, NCAA, team and school names, logos, and marks are trademarks of " +
+    "their respective owners and are used here for identification purposes only.</p>",
 };

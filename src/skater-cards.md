@@ -8,6 +8,7 @@ import "./components/fonts.js"; // self-hosted Poppins + Barlow Condensed
 import {seasonLabel, dropdown} from "./components/stats.js";
 import {skaterCard} from "./components/skaterCard.js";
 import {playerSearch} from "./components/playerSearch.js";
+import {cardImageButtons} from "./components/copyCard.js";
 
 const ni = FileAttachment("data/net-impact.csv").csv({typed: true});
 const teams = FileAttachment("data/stats/teams.csv").csv({typed: true});
@@ -48,7 +49,10 @@ const start = people.find((d) => d.id === +params.get("player"));
 // the shown player is kept apart from the search box, which empties once a player is chosen.
 // With no ?player= in the URL the page opens on a random skater, left out of the URL until
 // someone is picked, so a reload gives another random one.
-const randomStart = start ? null : people[Math.floor(Math.random() * people.length)]?.id ?? null;
+// the random skater is one with a card in the latest season
+const latest = d3.max(pool, (d) => d.season_year);
+const recent = people.filter((d) => byPlayer.get(d.id).some((r) => r.season_year === latest));
+const randomStart = start ? null : recent[Math.floor(Math.random() * recent.length)]?.id ?? null;
 const playerId = Mutable(start?.id ?? randomStart);
 const picked = {any: !!start}; // a player came from the URL or the search
 const choose = (id) => {
@@ -111,7 +115,13 @@ if (!rows.length) {
   if (special.link) {
     display(html`<p class="sample-warning card-warning"><a href=${special.link.href} target="_blank" rel="noopener external">${special.link.text}</a></p>`);
   }
-  display(skaterCard({rows, season, teamName, width, rank: percentile, shown, percentiles: mode === "Percentiles",
-                      palette: special.palette}));
+  const makeCard = (w) => skaterCard({rows, season, teamName, width: w, rank: percentile, shown,
+                                      percentiles: mode === "Percentiles", palette: special.palette});
+  display(makeCard(width));
+  const r = rows.find((d) => d.season_year === season);
+  const file = `${r.player} ${seasonLabel(season)}`.normalize("NFD").replace(/\p{Diacritic}/gu, "")
+    .replace(/[^A-Za-z0-9]+/g, "-").toLowerCase();
+  display(html`<div class="card-actions">${cardImageButtons(makeCard, {playerId, teamId: r.team_id},
+                                                           {filename: `${file}.png`})}</div>`);
 }
 ```

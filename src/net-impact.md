@@ -31,7 +31,7 @@ const seasonPick = Generators.input(seasonIn);
 const posIn = dropdown(["All", "F", "D"], {label: "Position", value: "All"});
 const pos = Generators.input(posIn);
 const teamIdByName = new Map(teams.map((d) => [d.name, d.team_id]));
-const teamIn = categoryPicker(d3.sort(teams, (d) => d.name).map((d) => d.name), {label: "Teams", icon: (name) => logoUrl(teamIdByName.get(name))});
+const teamIn = categoryPicker(d3.sort(teams, (d) => d.name).map((d) => d.name), {label: "Teams", icon: (name) => logoUrl(teamIdByName.get(name)), selectAll: true});
 const teamPick = Generators.input(teamIn);
 const minToiIn = Inputs.number([0, Infinity], {label: "Min. TOI", value: 200, step: 10, width: 70});
 const minToi = Generators.input(minToiIn);

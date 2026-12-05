@@ -148,7 +148,7 @@ export function seasonPicker(seasons, games) {
 }
 
 /** The games in scope for a season-picker value and season type: Map game_id ->
- *  {season_id, year, date, shift_ok}, plus the seasons covered and a label. */
+ *  {season_id, year, type, date, shift_ok}, plus the seasons covered and a label. */
 export function gameScope(seasons, games, pick, type) {
   const types = SEASON_TYPES.get(type);
   const info = new Map(seasons.map((d) => [d.season_id, d]));
@@ -158,7 +158,7 @@ export function gameScope(seasons, games, pick, type) {
     if (!s || !types.includes(s.season_type)) continue;
     const date = isoDate(g.date);
     if (pick.dates ? date < pick.from || date > pick.to : !pick.years.includes(s.season_year)) continue;
-    byGame.set(g.game_id, {season_id: g.season_id, year: s.season_year, date, shift_ok: g.shift_ok});
+    byGame.set(g.game_id, {season_id: g.season_id, year: s.season_year, type: s.season_type, date, shift_ok: g.shift_ok});
   }
   const years = [...new Set([...byGame.values()].map((d) => d.year))].sort((a, b) => a - b);
   const picked = pick.dates ? years : [...pick.years].sort((a, b) => a - b);
@@ -382,8 +382,9 @@ export function onOffSwitch({label, value = false} = {}) {
 }
 
 /** Dropdown of checkboxes for choosing column groups. Works with Generators.input:
- *  .value is the array of checked categories, and it fires "input" on change. */
-export function categoryPicker(categories, {label = "Categories", value = categories, icon} = {}) {
+ *  .value is the array of checked categories, and it fires "input" on change.
+ *  With `selectAll`, a "Select all" box on top checks or clears every box. */
+export function categoryPicker(categories, {label = "Categories", value = categories, icon, selectAll = false} = {}) {
   const form = document.createElement("form");
   form.className = "cat-picker";
   form.addEventListener("submit", (e) => e.preventDefault());
@@ -393,6 +394,14 @@ export function categoryPicker(categories, {label = "Categories", value = catego
   const summary = details.appendChild(document.createElement("summary"));
   const list = details.appendChild(document.createElement("div"));
   list.className = "cat-list";
+  let allBox;
+  if (selectAll) {
+    const row = list.appendChild(document.createElement("label"));
+    allBox = row.appendChild(document.createElement("input"));
+    allBox.type = "checkbox";
+    row.append("Select all");
+    list.appendChild(document.createElement("div")).className = "cat-sep";
+  }
   const boxes = categories.map((c) => {
     const row = list.appendChild(document.createElement("label"));
     const box = row.appendChild(document.createElement("input"));
@@ -413,9 +422,17 @@ export function categoryPicker(categories, {label = "Categories", value = catego
     form.value = categories.filter((_, i) => boxes[i].checked);
     summary.textContent = form.value.length === categories.length ? "All"
       : form.value.length === 0 ? "None" : `${form.value.length} of ${categories.length}`;
+    if (allBox) {  // checked when all are, dash when some are
+      allBox.checked = form.value.length === categories.length;
+      allBox.indeterminate = form.value.length > 0 && !allBox.checked;
+    }
   };
   list.addEventListener("change", (e) => {
     e.stopPropagation();
+    if (e.target === allBox) {  // all checked: clear them; otherwise check them all
+      const on = form.value.length !== categories.length;
+      for (const b of boxes) b.checked = on;
+    }
     update();
     form.dispatchEvent(new Event("input", {bubbles: true}));
   });

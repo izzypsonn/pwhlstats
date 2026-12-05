@@ -3,8 +3,14 @@ name: Update data and deploy
 on:
   schedule:
     - cron: "0 11 * * *"   # daily, 11:00 UTC (6-7 am Eastern), after the previous night's games
-    - cron: "0 12 * * 1"   # weekly (Mondays): also re-fetch the whole current season for late corrections
+    - cron: "0 12 * * 1"   # weekly (Mondays): also re-fetch the whole current season for late corrections,
+                           # and the NCAA update (September-March)
   workflow_dispatch:        # "Run workflow" button in the Actions tab
+    inputs:
+      ncaa:
+        description: "Also run the NCAA update (runs even in the off-season)"
+        type: boolean
+        default: false
   push:
     branches: [main]        # code changes: rebuild + deploy (no scraping)
 
@@ -22,6 +28,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      ncaa: ${{ steps.ncaa.outcome }}
     steps:
       - uses: actions/checkout@v4
 
@@ -59,6 +67,48 @@ jobs:
       - name: Net Impact
         run: python war/war.py
 
+      # NCAA (weekly, September-March; or a manual run with "NCAA" ticked). USCHO's raw game files
+      # aren't committed: the current season's are kept between runs as a file on the "ncaa-raw"
+      # release (replaced each run, so no history builds up). If that file is missing, the crawl
+      # fetches the whole season again. Past seasons are frozen (clean tables and xG).
+      # A failure here doesn't stop the PWHL update: data/ncaa is put back as it was, the site
+      # still deploys, and the run is marked failed at the end (so GitHub emails you).
+      - name: NCAA update
+        id: ncaa
+        if: github.event.schedule == '0 12 * * 1' || inputs.ncaa
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL: ${{ inputs.ncaa }}
+        run: |
+          set -euo pipefail
+          month=$(date -u +%-m)
+          if [ "$MANUAL" != "true" ] && [ "$month" -ge 4 ] && [ "$month" -le 8 ]; then
+            echo "Off-season: no NCAA update."; exit 0
+          fi
+          season=$(python -c "import sys; sys.path.insert(0, 'ingest'); from ncaa_io import current_season; print(current_season())")
+          asset="raw-$season.tar.gz"
+          mkdir -p data/ncaa/raw
+          if gh release download ncaa-raw --pattern "$asset" --dir "$RUNNER_TEMP"; then
+            tar -xzf "$RUNNER_TEMP/$asset" -C data/ncaa/raw
+          else
+            echo "No saved raw files for $season: fetching the whole season."
+          fi
+          python ingest/ncaa_crawl.py --seasons "$season"
+          tar -czf "$RUNNER_TEMP/$asset" -C data/ncaa/raw "$season"
+          gh release view ncaa-raw > /dev/null 2>&1 || gh release create ncaa-raw --prerelease \
+            --title "NCAA raw game files" --notes "Working storage for the weekly NCAA update (USCHO game files for the current season). Not a release."
+          gh release upload ncaa-raw "$RUNNER_TEMP/$asset" --clobber
+          python ingest/ncaa_normalize.py
+          python xg/ncaa_score.py
+          python -m pytest -q tests/test_ncaa.py
+
+      - name: Undo NCAA changes (update failed)
+        if: steps.ncaa.outcome == 'failure'
+        run: |
+          git checkout -- data/ncaa
+          git clean -fdq data/ncaa
+
       # Unit tests + data checks; a failure stops the run before anything is committed or deployed
       - name: Tests
         run: python -m pytest -q
@@ -71,7 +121,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No data changes."
           else
-            git commit -m "Update PWHL data"
+            git commit -m "Update data"
             git pull --rebase origin main
             git push origin HEAD:main
           fi
@@ -96,3 +146,9 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Report a failed NCAA update
+        if: needs.build.outputs.ncaa == 'failure'
+        run: |
+          echo "::error::The NCAA update failed (see the build job's 'NCAA update' step). PWHL data and the site were still updated."
+          exit 1

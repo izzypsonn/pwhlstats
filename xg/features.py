@@ -92,7 +92,7 @@ def feature_names():
         "skaters_for", "skaters_against", "own_goalie_pulled",
         "period", "time_remaining_s", "score_diff",
         "prev_event", "prev_same_team", "secs_since_prev", "prev_dist_ft", "prev_to_shot_speed_ft_s",
-        "royal_road", *[f"is_rebound_{n}s" for n in REBOUND_S],
+        "prev_to_shot_angle_speed_deg_s", "royal_road", *[f"is_rebound_{n}s" for n in REBOUND_S],
     ]
 
 
@@ -325,8 +325,15 @@ def add_features(df):
     ang = np.degrees(np.arctan2(lat, df["x_from_goal_ft"]))
     prev_ang = np.degrees(np.arctan2(prev_lat, out_from_goal(df["prev_x"])))
     crossed = (np.sign(lat) * np.sign(prev_lat) < 0) & (np.abs(ang - prev_ang) >= ROYAL_ROAD_DEG)
-    df["royal_road"] = np.where(df["prev_x"].isna() | df["secs_since_prev"].isna(), "none",
-                                np.where(crossed, "crossed", "not_crossed"))
+    no_prev = df["prev_x"].isna() | df["secs_since_prev"].isna()
+    df["royal_road"] = np.where(no_prev, "none", np.where(crossed, "crossed", "not_crossed"))
+    # angular speed: change in that angle from the previous event to the shot, per second
+    # (behind the net the signed angles pass +-180, so take the shorter way round).
+    # The change alone adds nothing; per second it does (xg/experiments.py, 2026-12-04).
+    turn = np.abs(ang - prev_ang)
+    turn = np.where(turn > 180, 360 - turn, turn)
+    df["prev_to_shot_angle_speed_deg_s"] = np.where(
+        no_prev, np.nan, turn / df["secs_since_prev"].clip(lower=CLOCK_RESOLUTION_S))
 
     for n in REBOUND_S:
         df[f"is_rebound_{n}s"] = ((df["prev_event"] == "shot") & (df["prev_same_team"] == 1)
@@ -335,7 +342,7 @@ def add_features(df):
     for col, levels in CATEGORICAL.items():
         df[col] = pd.Categorical(df[col], categories=levels)
     for col in ("skaters_for", "skaters_against", "score_diff", "secs_since_prev", "period",
-                "prev_to_shot_speed_ft_s", "prev_dist_ft", "shooter_shift_s", "opp_avg_shift_s"):
+                "prev_to_shot_speed_ft_s", "prev_to_shot_angle_speed_deg_s", "prev_dist_ft", "shooter_shift_s", "opp_avg_shift_s"):
         df[col] = df[col].astype("float")
 
     # Empty net = a goal flagged empty-net, or a goal with the defending goalie out in the

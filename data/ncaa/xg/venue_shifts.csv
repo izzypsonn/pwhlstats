@@ -1,0 +1,50 @@
+venue,n,ref_n,x_from_goal_ft_median_shift,y_abs_ft_median_shift
+assumption,2531,11413,2.0,-3.4
+bemidji-state,1986,14402,0.0,-0.85
+boston-college,2225,15437,4.0,0.0
+boston-university,2176,14972,0.0,1.7
+brown,1795,20801,0.0,0.85
+clarkson,2667,20925,4.0,0.85
+colgate,2147,17955,2.0,1.7
+connecticut,2476,17867,2.0,-0.85
+cornell,2187,20651,-2.0,-0.85
+dartmouth,1557,18602,6.0,3.4
+delaware,1965,10247,2.0,3.4
+franklin-pierce,294,1048,2.0,-0.43
+harvard,1731,19409,-2.0,0.0
+holy-cross,2181,15899,-6.0,-1.7
+lindenwood,2103,10454,-4.0,1.7
+liu,2034,12317,4.0,0.0
+maine,1976,12440,0.0,0.0
+mercyhurst,2479,11608,0.0,-1.7
+merrimack,2215,17442,0.0,-1.7
+minnesota,2329,15034,4.0,0.0
+minnesota-duluth,1905,12972,0.0,0.0
+minnesota-state,1981,14124,-6.0,0.85
+neutral:Capitals Iceplex,713,3640,-10.0,-1.7
+neutral:Herb Brooks Arena,422,2432,-4.0,0.85
+neutral:Lee & Penny Anderson Arena,252,2745,0.0,-1.7
+neutral:Pegula Ice Arena,277,1322,0.0,1.7
+new-hampshire,2032,16137,2.0,0.85
+northeastern,1736,14386,0.0,-0.85
+ohio-state,2165,13913,2.0,-1.7
+penn-state,2230,10885,2.0,1.7
+post,1057,5778,4.0,8.5
+princeton,2190,18350,-4.0,-5.1
+providence,1786,14144,-2.0,-0.85
+quinnipiac,2420,20722,0.0,2.55
+rensselaer,1975,20165,-2.0,1.7
+rit,2454,11651,2.0,-0.85
+robert-morris,1971,12455,4.0,0.0
+sacred-heart,2009,12807,0.0,-0.21
+st-anselm,2438,11465,0.0,0.0
+st-cloud-state,2238,13635,-2.0,1.7
+st-lawrence,1979,17033,2.0,-2.55
+st-michaels,2308,11471,-6.0,-5.1
+st-thomas,2185,13817,0.0,-0.85
+stonehill,2607,12321,0.0,-0.85
+syracuse,2527,14556,-4.0,-3.4
+union,2266,18820,0.0,-1.7
+vermont,2067,15665,2.0,-0.85
+wisconsin,2809,14337,2.0,0.85
+yale,1529,18035,-2.0,0.0

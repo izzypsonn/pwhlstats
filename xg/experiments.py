@@ -30,6 +30,13 @@ seeds; seed-to-seed spread is about +-2):
       preseasons 4 and 7 +0.1 (no effect); dropping season 1 +7.1 (worse, every seed;
       +7.4 scored on seasons 3+ only). Kept: regular + playoffs, all seasons. The
       inaugural preseason (season 2) has no stored games (events but no shifts).
+  v7 round, 2026-12-04 (5 seeds; one-off script): angle to the net from the previous
+    event to the shot (signed, measured against the shot's net). Change in degrees
+    +0.2 (nothing: royal road etc. already cover it); change per second -3.7 (every
+    seed better, AUC 0.7278 -> 0.7294); both -2.9; previous event's angle (same side
+    = positive) -4.0 but AUC +0.0003 only; change for same-team / rebound previous
+    events only +1.5 / +0.8; royal road swapped for the change +4.4 (worse). Added:
+    prev_to_shot_angle_speed_deg_s.
 """
 import argparse
 import time

@@ -6,6 +6,9 @@ duckdb>=1.0
 scipy>=1.10  # stats/cards.py (heatmap smoothing)
 # xg/ (models/*.json are saved in XGBoost's JSON format; trained with 3.4.1)
 xgboost>=3.4,<4
+# NCAA xG venue adjustment (ridge regressions, GLMs)
+scikit-learn>=1.9
+statsmodels>=0.15
 
 # tests (run in CI before data is committed): python -m pytest -q
 pytest>=8

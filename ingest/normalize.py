@@ -16,6 +16,9 @@ Tables
   players(player_id, first_name, last_name, birth_date)
   teams(team_id, name, city, nickname, abbreviation)
   game_rosters(game_id, player_id, side, jersey_number, position)
+      -- position from the game feed; blank there (a player who appears only in the shifts
+      -- feed, e.g. a backup goalie the shifts list for the opening seconds) -> the league's
+      -- season roster (data/raw/rosters): that season's, else the latest (roster_positions)
   events(game_id, event_idx, event, period, period_time_s, team_id, x, y, ...)
   event_players(game_id, event_idx, player_id, role)   -- shooter, goalie, assist_1 ...
   event_on_ice(game_id, event_idx, player_id, side)    -- from plus/minus player lists
@@ -53,9 +56,10 @@ CREATE TABLE games (
     home_goals INTEGER, visiting_goals INTEGER, periods INTEGER, overtime INTEGER,
     shootout INTEGER, final INTEGER, game_status TEXT, attendance INTEGER, venue_name TEXT,
     has_pbp INTEGER, exclude_shifts INTEGER, exclude_reason TEXT);
--- shoots / catches ('L'|'R') and image_url (240x240 portrait) from the team rosters
--- (latest season the player is listed in); image_url falls back to the play-by-play
--- feed's 120x160 portrait for players on no stored roster.
+-- shoots / catches ('L'|'R'), birth_date (YYYY-MM-DD) and image_url (240x240 portrait) from
+-- the team rosters (latest season the player is listed in); image_url falls back to the
+-- play-by-play feed's 120x160 portrait for players on no stored roster. birth_date is NULL
+-- for players on no stored roster (the game feeds carry none).
 CREATE TABLE players (player_id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, birth_date TEXT,
     shoots TEXT, catches TEXT, image_url TEXT);
 CREATE TABLE teams (team_id INTEGER PRIMARY KEY, name TEXT, city TEXT, nickname TEXT, abbreviation TEXT);
@@ -449,8 +453,9 @@ def season_key(path):
 
 
 def roster_bio(raw):
-    """player_id -> {shoots, catches, image_url} from data/raw/rosters (pwhl_ingest.py).
-    Later seasons win; blank values never overwrite a known one."""
+    """player_id -> {shoots, catches, image_url, birth_date} from data/raw/rosters (pwhl_ingest.py).
+    Later seasons win; blank values never overwrite a known one. The game feeds carry no
+    birth date, so the rosters' rawbirthdate (YYYY-MM-DD) is the only source."""
     bio = {}
     for p in sorted((raw / "rosters").glob("season=*.parquet"), key=season_key):
         for text in pd.read_parquet(p)["payload"]:
@@ -461,7 +466,40 @@ def roster_bio(raw):
                     v = (r.get(src) or "").strip()
                     if v:
                         row[dst] = v.upper() if dst != "image_url" else v
+                b = (r.get("rawbirthdate") or r.get("birthdate") or "").strip()
+                if re.fullmatch(r"(19[5-9]\d|20[0-2]\d)-\d\d-\d\d", b):
+                    row["birth_date"] = b
     return bio
+
+
+def roster_positions(raw):
+    """Positions from data/raw/rosters: ({(season_id, player_id): position},
+    {player_id: position in the latest season that has one})."""
+    by_season, latest = {}, {}
+    for p in sorted((raw / "rosters").glob("season=*.parquet"), key=season_key):
+        sid = season_key(p)
+        for text in pd.read_parquet(p)["payload"]:
+            for r in roster_players(json.loads(text)):
+                pid = to_int(r.get("player_id"))
+                v = (r.get("position") or "").strip().upper()
+                if pid is not None and v:
+                    by_season[(sid, pid)] = v
+                    latest[pid] = v
+    return by_season, latest
+
+
+def fill_positions(col, gid, season_id, rpos):
+    """Blank game_rosters positions of game gid from the season rosters (roster_positions):
+    the game's season first, else the player's latest. Returns how many were filled."""
+    by_season, latest = rpos
+    n = 0
+    for (g, pid), r in col.rosters.items():
+        if g == gid and not r.get("position"):
+            v = by_season.get((season_id, pid)) or latest.get(pid)
+            if v:
+                r["position"] = v
+                n += 1
+    return n
 
 
 def season_rows(seasons):
@@ -778,6 +816,8 @@ def main(raw, out, clean):
     stype = {r["season_id"]: r["season_type"] for r in srows}
     ginfo = {to_int(r["game_id"]): (stype.get(to_int(r["season_id"])), to_int(r["home_team"]))
              for r in sched.to_dict("records")}
+    gseason = {to_int(r["game_id"]): to_int(r["season_id"]) for r in sched.to_dict("records")}
+    rpos = roster_positions(raw)
     n_strength = 0
     for p in sorted((raw / "payloads").glob("season=*.parquet"), key=season_key):
         df = pd.read_parquet(p)
@@ -788,6 +828,9 @@ def main(raw, out, clean):
                                    if "events" in payload else ([], [], []))
             sh = parse_shifts(gid, json.loads(payload["shifts"]), col) if "shifts" in payload else []
             have_pbp.add(gid)
+            # before anything reads positions (goalie_side, fix_goal_exits)
+            tally["position_from_roster"] = tally.get("position_from_roster", 0) + fill_positions(
+                col, gid, gseason.get(gid), rpos)
             flag_early_goal_faceoffs(ev)
             tally["games"] += 1
             tally["events"] += len(ev)

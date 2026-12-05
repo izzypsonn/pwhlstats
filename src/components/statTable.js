@@ -142,16 +142,17 @@ export function statTable(rows, columns, {sort, reverse = true, filename = "pwhl
     syncRange();
   }
 
-  // same height for each row (and header row) in both tables
+  // same height for each row (and header row) in both tables. Reset all, measure all,
+  // then write all: a read after each write forces a full layout per row, which froze
+  // the page for seconds on tables with ~1,000 rows (NCAA skaters).
   function syncHeights() {
     const pairs = [[fhead.rows, thead.rows], [fbody.rows, tbody.rows]];
     for (const [a, b] of pairs) for (let i = 0; i < a.length; i++) a[i].style.height = b[i].style.height = "";
-    for (const [a, b] of pairs) {
-      for (let i = 0; i < Math.min(a.length, b.length); i++) {
-        const h = Math.max(a[i].getBoundingClientRect().height, b[i].getBoundingClientRect().height);
-        if (h) a[i].style.height = b[i].style.height = `${h}px`;
-      }
-    }
+    const heights = pairs.map(([a, b]) => Array.from({length: Math.min(a.length, b.length)},
+      (_, i) => Math.max(a[i].getBoundingClientRect().height, b[i].getBoundingClientRect().height)));
+    pairs.forEach(([a, b], k) => heights[k].forEach((h, i) => {
+      if (h) a[i].style.height = b[i].style.height = `${h}px`;
+    }));
   }
   // how far the rows can scroll up-down (the frozen rows' animation range)
   const syncRange = () => {

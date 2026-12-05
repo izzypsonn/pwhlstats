@@ -8,6 +8,10 @@ yarn-error.log
 __pycache__/
 *.parquet.tmp
 
+# NCAA raw game files (USCHO pages' Genius JSON) stay local; data/ncaa/clean is committed.
+/data/ncaa/raw/
+/data/ncaa/logs/
+
 # Local SQLite builds (rebuild with: python ingest/normalize.py).
 # The committed source of truth is data/raw/*.parquet.
 *.db

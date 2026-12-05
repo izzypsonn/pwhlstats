@@ -27,3 +27,20 @@ const FACES = [
 for (const [file, family, descriptors] of FACES) {
   document.fonts.add(new FontFace(family, `url(${file.href}) format("woff2")`, {display: "swap", ...descriptors}));
 }
+
+/** The same faces as @font-face CSS with the files inlined (data: URLs), for rendering a
+ *  page element to an image (skater cards' "Copy card image"): image renderers can't see
+ *  FontFace-API fonts. Built once, on first use. */
+let faceCss;
+export function fontFaceCss() {
+  return (faceCss ??= Promise.all(FACES.map(async ([file, family, d]) => {
+    const blob = await (await fetch(file.href)).blob();
+    const url = await new Promise((resolve) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.readAsDataURL(blob);
+    });
+    return `@font-face{font-family:"${family}";font-style:${d.style};font-weight:${d.weight};` +
+      `unicode-range:${d.unicodeRange};src:url(${url}) format("woff2");}`;
+  })).then((rules) => rules.join("\n")));
+}

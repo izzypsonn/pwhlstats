@@ -1,0 +1,103 @@
+{
+ "version": "v1",
+ "trained_at": "2026-12-04T00:53:36+00:00",
+ "seasons": [
+  "2025-26"
+ ],
+ "stage1_features": [
+  "distance_ft",
+  "angle_deg",
+  "x_from_goal_ft",
+  "y_abs_ft",
+  "behind_net",
+  "strength",
+  "own_goalie_pulled",
+  "period",
+  "time_remaining_s",
+  "score_diff",
+  "prev_event",
+  "prev_same_team",
+  "secs_since_prev",
+  "prev_dist_ft",
+  "prev_to_shot_speed_ft_s",
+  "is_rebound_3s",
+  "royal_road",
+  "empty_net"
+ ],
+ "stage2_features": [
+  "distance_ft",
+  "angle_deg",
+  "x_from_goal_ft",
+  "y_abs_ft",
+  "behind_net",
+  "strength",
+  "own_goalie_pulled",
+  "period",
+  "time_remaining_s",
+  "score_diff",
+  "prev_event",
+  "prev_same_team",
+  "secs_since_prev",
+  "prev_dist_ft",
+  "prev_to_shot_speed_ft_s",
+  "is_rebound_3s",
+  "royal_road"
+ ],
+ "levels": {
+  "strength": [
+   "EV",
+   "PP",
+   "SH"
+  ],
+  "prev_event": [
+   "none",
+   "faceoff",
+   "penalty",
+   "keeperchange",
+   "shot_on_goal",
+   "shot_offtarget",
+   "shot_onpipe",
+   "shot_blocked",
+   "goal"
+  ]
+ },
+ "params": {
+  "objective": "binary:logistic",
+  "eval_metric": "logloss",
+  "tree_method": "hist",
+  "learning_rate": 0.03,
+  "max_depth": 4,
+  "min_child_weight": 10,
+  "subsample": 0.8,
+  "colsample_bytree": 0.8,
+  "reg_lambda": 1.0,
+  "max_cat_to_onehot": 8,
+  "seed": 20261203
+ },
+ "xgboost_version": "3.4.1",
+ "venues_adjusted": 47,
+ "stage1": {
+  "rows": 67914,
+  "base_rate": 0.73241,
+  "rounds": 182,
+  "cv_logloss": 0.5626,
+  "base_logloss": 0.58085,
+  "cv_auc": 0.6117,
+  "pred_over_actual": 1.0001
+ },
+ "stage2": {
+  "rows": 49577,
+  "base_rate": 0.0798,
+  "rounds": 300,
+  "cv_logloss": 0.25086,
+  "base_logloss": 0.27827,
+  "cv_auc": 0.7321,
+  "pred_over_actual": 0.9989
+ },
+ "combined": {
+  "sum_fxg": 4122.3,
+  "goals": 4120,
+  "auc": 0.7548,
+  "logloss": 0.20072
+ }
+}

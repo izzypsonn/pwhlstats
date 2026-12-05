@@ -73,7 +73,8 @@ function markings(g, clipId) {
 }
 
 /** One panel: rink + heatmap + stats in the neutral zone + color bar on the right. */
-function panel({grid, left, right, scale, max, store, logo, title, leftText, rightText, note, barLabel, tickDigits}) {
+function panel({grid, left, right, scale, max, store, logo, title, leftText, rightText, note, barLabel, tickDigits,
+                def = "defense", off = "offense"}) {
   const id = `rink-${Math.random().toString(36).slice(2, 9)}`;
   const {levels, below, above, colors} = bands(scale, max);
   const contours = d3.contours().size([grid.nx, grid.ny]).thresholds(levels);
@@ -116,7 +117,7 @@ function panel({grid, left, right, scale, max, store, logo, title, leftText, rig
     .attr("fill", "none").attr("stroke", BOARDS).attr("stroke-width", 1);
 
   // direction label at the top of the neutral zone, centered over the stats below
-  for (const [x, s] of [[-12.5, "← defense"], [12.5, "offense →"]]) {
+  for (const [x, s] of [[-12.5, `← ${def}`], [12.5, `${off} →`]]) {
     svg.append("text").attr("x", x).attr("y", -37).attr("text-anchor", "middle").attr("dominant-baseline", "middle")
       .attr("font-size", 10 * PT).attr("fill", "#000000").text(s);
   }
@@ -124,7 +125,11 @@ function panel({grid, left, right, scale, max, store, logo, title, leftText, rig
   // stats in the neutral zone, as the notebook's text at (+-12.5, -34)
   for (const [x, lines] of [[-12.5, leftText], [12.5, rightText]]) {
     const t = svg.append("text").attr("x", x).attr("y", 34).attr("text-anchor", "middle").attr("font-size", 15 * PT);
-    lines.forEach((s, i) => t.append("tspan").attr("x", x).attr("dy", i === 0 ? `${-0.6 * (lines.length - 1)}em` : "1.2em").text(s));
+    // a line is a string, or {text, small: true} for smaller type (the NCAA conference rank)
+    lines.forEach((s, i) => {
+      const ts = t.append("tspan").attr("x", x).attr("dy", i === 0 ? `${-0.6 * (lines.length - 1)}em` : "1.2em").text(s.text ?? s);
+      if (s.small === true) ts.attr("font-size", 12 * PT); // not a string's built-in .small()
+    });
   }
   if (note) {
     const t = svg.append("text").attr("x", -12.5).attr("y", 39.2).attr("text-anchor", "middle").attr("font-size", 6.5 * PT)
@@ -156,9 +161,26 @@ function panel({grid, left, right, scale, max, store, logo, title, leftText, rig
   return svg.node();
 }
 
+// panel text for the PWHL cards; the NCAA cards pass their own (src/ncaa-team-cards.md)
+export const TEAM_CARD_TEXT = {
+  ev: "5v5", st: "Special Teams", fin: "Saving/Finishing",
+  xgf: "xGF/60:", xga: "xGA/60:", ppxgf: "PP xGF/60:", pkxga: "PK xGA/60:",
+  rateBar: ["xG Above Average", "per 60 min ⋅ 4 ft²"], finBar: ["sh% Above Expected", "per 4 ft²"],
+  def: "defense", off: "offense"  // Canadian teams' cards: "defence" / "offence" (src/team-cards.md)
+};
+
 /** The card's three panels (the page carries the title). Text off the ice is in
- *  the page's text color; the stats on the (white) ice stay black. */
-export function teamCard({data, card, logo}) {
+ *  the page's text color; the stats on the (white) ice stay black. text: TEAM_CARD_TEXT
+ *  keys to change. */
+export function teamCard({data, card, logo, text = {}}) {
+  const tx = {...TEAM_CARD_TEXT, ...text};
+  // a stat's lines: label, value (league rank), and the conference rank when the card has
+  // one (NCAA cards: card.conf, card[`${key}_conf_rank`])
+  const lines = (label, key, value) => {
+    const cr = card[`${key}_conf_rank`];
+    return [label, `${value} (${ord(card[`${key}_rank`])})`, ...(card.conf && cr != null ? [{text: `${ord(cr)} ${card.conf}`, small: true}] : [])];
+  };
+  const pp = (v) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(2); // percentage points, as dSv% on the Goalies page
   const ord = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ({1: "st", 2: "nd", 3: "rd"}[n % 10] ?? "th"));
   const div = document.createElement("div");
   div.className = "team-card";
@@ -166,25 +188,25 @@ export function teamCard({data, card, logo}) {
 
   const m = card.maps, g = data.grid, st = data.store;
   div.append(panel({
-    grid: g, left: m.ev_def, right: m.ev_off, scale: "ev", max: data.scales.ev, store: st.ev, logo,
-    title: "5v5", tickDigits: 4,
-    leftText: ["xGA/60:", `${card.xga60.toFixed(2)} (${ord(card.xga60_rank)})`],
-    rightText: ["xGF/60:", `${card.xgf60.toFixed(2)} (${ord(card.xgf60_rank)})`],
-    barLabel: ["xG Above Average", "per 60 min ⋅ 4 ft²"]
+    grid: g, left: m.ev_def, right: m.ev_off, scale: "ev", max: data.scales.ev, store: st.ev, logo, def: tx.def, off: tx.off,
+    title: tx.ev, tickDigits: 4,
+    leftText: lines(tx.xga, "xga60", card.xga60.toFixed(2)),
+    rightText: lines(tx.xgf, "xgf60", card.xgf60.toFixed(2)),
+    barLabel: tx.rateBar
   }));
   div.append(panel({
-    grid: g, left: m.pk, right: m.pp, scale: "st", max: data.scales.st, store: st.st, logo,
-    title: "Special Teams", tickDigits: 3,
-    leftText: ["PK xGA/60:", `${card.pk_xga60.toFixed(2)} (${ord(card.pk_xga60_rank)})`],
-    rightText: ["PP xGF/60:", `${card.pp_xgf60.toFixed(2)} (${ord(card.pp_xgf60_rank)})`],
-    barLabel: ["xG Above Average", "per 60 min ⋅ 4 ft²"]
+    grid: g, left: m.pk, right: m.pp, scale: "st", max: data.scales.st, store: st.st, logo, def: tx.def, off: tx.off,
+    title: tx.st, tickDigits: 3,
+    leftText: lines(tx.pkxga, "pk_xga60", card.pk_xga60.toFixed(2)),
+    rightText: lines(tx.ppxgf, "pp_xgf60", card.pp_xgf60.toFixed(2)),
+    barLabel: tx.rateBar
   }));
   div.append(panel({
-    grid: g, left: m.sv, right: m.fin, scale: "fin", max: data.scales.fin, store: st.fin, logo,
-    title: "Saving/Finishing", tickDigits: 3,
-    leftText: ["dSv:", `${card.dsv.toFixed(2)}% (${ord(card.dsv_rank)})`],
-    rightText: ["dSh:", `${card.dsh.toFixed(2)}% (${ord(card.dsh_rank)})`],
-    barLabel: ["sh% Above Expected", "per 4 ft²"]
+    grid: g, left: m.sv, right: m.fin, scale: "fin", max: data.scales.fin, store: st.fin, logo, def: tx.def, off: tx.off,
+    title: tx.fin, tickDigits: 3,
+    leftText: lines("dSv%:", "dsv", pp(card.dsv)),
+    rightText: lines("dSh%:", "dsh", pp(card.dsh)),
+    barLabel: tx.finBar
   }));
   return div;
 }

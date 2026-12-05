@@ -1,0 +1,8 @@
+/* About pages (Dictionary, For Nerds, Contact): the site's styles, with smaller,
+   lighter prose (Framework's default is 17px Poppins) that matches the tables. */
+@import url("./style.css");
+
+#observablehq-main p,
+#observablehq-main li {
+  font: 15px/1.6 var(--sans-serif);
+}

@@ -68,6 +68,10 @@ h1 {
 }
 
 /* --- top navigation ------------------------------------------------------ */
+/* less space between the header bar and the page (Framework leaves 2rem: layout.css) */
+#observablehq-header ~ #observablehq-main {
+  margin-top: calc(var(--observablehq-header-height) + 1.5rem + 0.5rem);
+}
 .topnav {
   display: flex;
   align-items: center;
@@ -578,8 +582,11 @@ h1 {
 }
 
 /* GOLD cell for a team eliminated with no games left: "—*", the asterisk set
-   inline as a small superscript right after the dash. */
-.gold-none sup {
+   inline as a small superscript right after the dash. NCAA xG cells with games
+   left out (xgCell in src/components/ncaa.js) use the same zero-width asterisk,
+   so marked numbers line up with the rest of the column. */
+.gold-none sup,
+.xg-note sup {
   display: inline-block;
   width: 0;            /* takes no space: the dash lines up with the other dashes */
   overflow: visible;
@@ -997,6 +1004,12 @@ h1 {
   height: auto;
   margin-bottom: 1rem;
 }
+.card-actions.panel-actions { /* Copy / Save under each team-card panel (src/components/panelImage.js); two classes so it beats .card-actions below */
+  /* up into the panel's 1rem bottom margin and the empty strip at the bottom of its
+     drawing (about 12 of its 240 units of width: ~5% of the card's width, which a
+     percentage margin follows) */
+  margin: calc(-1rem - 4.5%) 0 1.25rem;
+}
 
 /* --- skater cards (src/components/skaterCard.js) -------------------------- */
 /* player search (src/components/playerSearch.js): its list looks like the dropdowns' */
@@ -1078,6 +1091,7 @@ h1 {
   max-width: calc(640px + 2.5rem + 2px);
 }
 .skater-card {
+  container: skater-card / inline-size; /* the phone layout below follows the card's width */
   max-width: 640px;
   margin-top: 1rem;
   padding: 1rem 1.25rem;
@@ -1128,6 +1142,12 @@ h1 {
   height: 45px;
   object-fit: contain;
 }
+.skater-photo.logo-only .skater-logo { /* no portrait (NCAA goalie cards): the logo alone, portrait-sized */
+  position: static;
+  display: block;
+  width: 80px;
+  height: 80px;
+}
 .skater-ni { /* top-right corner of the card */
   display: flex;
   flex-direction: column;
@@ -1146,8 +1166,172 @@ h1 {
   line-height: 1;
 }
 @media (max-width: 480px) {
-  .skater-portrait { width: 64px; height: 64px; }
-  .skater-ni-value { font-size: 2.25rem; }
-  .skater-logo { width: 28px; height: 28px; right: -6px; bottom: -4px; }
+  .skater-card { padding: 0.75rem; } /* skaterCard.js sizes its charts to match */
+}
+/* phone layout, keyed to the card's own width (not the screen's), so the desktop-width copy
+   that Copy / Save render off-screen (src/components/copyCard.js) gets the desktop layout */
+@container skater-card (max-width: 480px) {
+  .skater-card-head { gap: 0.75rem; }
+  .skater-photo { display: none; } /* no portrait or logo on phones */
+  .skater-sep { display: none; } /* team name on its own line */
+  .skater-team { display: block; }
   .skater-id h1 { font-size: 1.25rem; }
+  .skater-ni-value { font-size: 2.25rem; }
+}
+.goalie-rink { /* goalieCard.js shot-location map */
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  margin: 0.5rem auto 0;
+}
+.card-actions { /* under the skater card */
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.card-copy {
+  font: 13px var(--sans-serif);
+  color: var(--theme-foreground);
+  background: var(--dropdown-background);
+  border: solid 1px var(--theme-foreground-faint);
+  border-radius: 4px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.card-copy:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.card-copy:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+/* --- with / without card (src/components/withWithout.js) ------------------ */
+.ww-card { /* four separate boxes; no outer panel */
+  container: ww-card / inline-size; /* phone layout follows the card's width (the image copy is desktop) */
+  max-width: 800px;
+  margin-top: 1rem;
+}
+.ww-grid { /* [A only] [neither] / [both] [B only] */
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+.controls.ww-players { /* Player 1 / Player 2: a second filter row */
+  margin-top: 0.25rem;
+}
+.ww-grid.ww-single {
+  grid-template-columns: minmax(0, 360px);
+}
+.ww-box {
+  padding: 0.75rem 1rem 0.5rem;
+  background: var(--panel-background);
+  border: solid 1px var(--panel-border);
+  border-radius: 8px;
+}
+.ww-box-head { /* label over minutes on the left, pictures on the right */
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.25rem;
+}
+.ww-box-id {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ww-pics {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+.ww-portrait,
+.ww-logo {
+  box-sizing: border-box; /* portraits' ring inside the 44px, so every header is the same height */
+  width: 44px;
+  height: 44px;
+}
+.ww-portrait {
+  border-radius: 50%; /* round portraits; the logo stays uncropped */
+  object-fit: cover;
+  background: var(--theme-foreground-faintest);
+  border: solid 2px var(--panel-background);
+}
+.ww-portrait + .ww-portrait {
+  margin-left: -12px; /* two players overlap a little */
+}
+.ww-logo {
+  object-fit: contain;
+}
+.ww-box-label {
+  font-weight: 600;
+  font-size: 15px;
+}
+.ww-box-toi {
+  font-size: 13px;
+  color: var(--theme-foreground-muted);
+}
+.ww-table {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.ww-table th,
+.ww-table td {
+  padding: 5px 8px;
+  white-space: nowrap;
+  border-bottom: solid 1px var(--theme-foreground-faintest);
+}
+.ww-table th {
+  font-family: var(--condensed);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--theme-foreground-muted);
+}
+.ww-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.ww-table .num {
+  text-align: right;
+}
+.ww-table .ww-label {
+  font-family: var(--poppins);
+  font-size: 13px;
+}
+.ww-table td.ww-share {
+  font-weight: 600;
+}
+@container ww-card (max-width: 480px) {
+  .ww-box { padding: 0.6rem 0.75rem 0.4rem; }
+  .ww-grid { grid-template-columns: 1fr; } /* phones: one box per row, same order */
+}
+/* the Copy / Save image (src/components/withWithout.js): the boxes on the page's background
+   with a title */
+.ww-card.ww-image {
+  margin: 0;
+  padding: 1.25rem;
+}
+.ww-image-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-bottom: 1rem;
+}
+.ww-image-name {
+  font-family: var(--poppins);
+  font-size: 1.6rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--theme-foreground);
+}
+.ww-image-meta {
+  font-size: 14px;
+  color: var(--theme-foreground-muted);
+}
+#observablehq-main h1.ww-title { /* WOWY page title (src/wowy.md): a little room below the header bar */
+  margin-top: 1rem;
 }
