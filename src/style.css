@@ -1439,7 +1439,12 @@ h1 .observablehq-header-anchor::before {
 }
 @container ww-card (max-width: 480px) {
   .ww-box { padding: 0.6rem 0.75rem 0.4rem; }
-  .ww-grid { grid-template-columns: 1fr; } /* phones: one box per row, same order */
+  .ww-grid { grid-template-columns: 1fr; } /* phones: one box per row */
+  /* two players: neither, A only, B only, both (grid order is A only, neither, both, B only) */
+  .ww-grid.ww-pair > .ww-box:nth-child(2) { order: 1; }
+  .ww-grid.ww-pair > .ww-box:nth-child(1) { order: 2; }
+  .ww-grid.ww-pair > .ww-box:nth-child(4) { order: 3; }
+  .ww-grid.ww-pair > .ww-box:nth-child(3) { order: 4; }
 }
 /* the Copy / Save image (src/components/withWithout.js): the boxes on the page's background
    with a title */

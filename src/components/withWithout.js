@@ -96,7 +96,7 @@ export function withWithoutCard({team, group, chosen, mode = "pct", image = fals
       <span class="ww-image-name">WOWY</span>
       <span class="ww-image-meta">${team.name} · ${seasonLabel(group.season_year)} · 5v5</span>
     </div>` : ""}
-    <div class=${`ww-grid${boxes.length === 1 ? " ww-single" : ""}`}>${boxes.map((b) => box(b, m, team.team_id))}</div>
+    <div class=${`ww-grid${boxes.length === 1 ? " ww-single" : boxes.length === 4 ? " ww-pair" : ""}`}>${boxes.map((b) => box(b, m, team.team_id))}</div>
   </div>`;
 }
 
