@@ -181,7 +181,11 @@ function verticalText(svg, {leftText, rightText, def, off, barLabel, tickDigits,
   }
   // stats in the neutral zone: offense between the center circle and the top blue line,
   // defense between it and the bottom one (black on the white ice)
-  for (const [y, lines] of [[-20, rightText], [20.5, leftText]]) {
+  // a smaller last line (the NCAA conference rank) lifts the block ~0.85 (big - small) em
+  // above y; the offense block is moved back down so it clears the top blue line
+  const F = 15 * PT, S = 12 * PT;
+  const lift = (lines) => (lines.at(-1)?.small === true ? 0.85 * (F - S) : 0);
+  for (const [y, lines] of [[-20 + lift(rightText), rightText], [20.5, leftText]]) {
     const t = svg.append("text").attr("y", y).attr("text-anchor", "middle").attr("dominant-baseline", "middle")
       .attr("font-size", 15 * PT).attr("fill", "#000000");
     lines.forEach((s, i) => {
