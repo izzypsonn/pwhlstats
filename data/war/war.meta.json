@@ -1,6 +1,6 @@
 {
   "model": "Net Impact (skater)",
-  "built": "2026-12-05T02:29:11+00:00",
+  "built": "2026-12-05T03:28:34+00:00",
   "units": "gaa_* in goals per 60 of an average game vs an average skater at the position; net_impact and ni_* in 5 x SDs of the season's regulars' GAA/60",
   "scale": 5,
   "average_game": {
